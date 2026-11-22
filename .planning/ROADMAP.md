@@ -83,7 +83,12 @@ Plans:
 
 Plans:
 
+**Wave 1**
+
 - [ ] 04-01: Implement Python messaging client (`client/whatsapp_client.py`) with anti-ban randomized delays and phone sanitization.
+
+**Wave 2** *(blocked on Wave 1 completion)*
+
 - [ ] 04-02: Implement local webhook receiver (`client/webhook_server.py`) and verification tests.
 
 ## Progress

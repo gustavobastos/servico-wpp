@@ -250,6 +250,85 @@ class WhatsAppClient:
 
         return results
 
+    def set_webhook(
+        self,
+        webhook_url: str = "http://127.0.0.1:8090/webhook",
+        enabled: bool = True,
+        events: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Configure webhook notification settings on Evolution API for this instance.
+
+        :param webhook_url: Destination URL where Evolution API POSTs events
+        :param enabled: Whether webhooks are enabled
+        :param events: List of event types to forward (defaults to core message & connection events)
+        """
+        if events is None:
+            events = [
+                "MESSAGES_UPSERT",
+                "SEND_MESSAGE",
+                "CONNECTION_UPDATE",
+                "MESSAGES_UPDATE",
+            ]
+
+        url = f"{self.base_url}/webhook/set/{self.instance}"
+        payload = {
+            "webhook": {
+                "enabled": enabled,
+                "url": webhook_url,
+                "byEvents": False,
+                "base64": False,
+                "events": events,
+            }
+        }
+
+        try:
+            response = self.session.post(url, json=payload, timeout=self.timeout)
+        except requests.RequestException as e:
+            logger.error("Failed to connect to Evolution API webhook config: %s", e)
+            raise RuntimeError(f"Network error setting webhook: {e}") from e
+
+        if response.status_code not in (200, 201):
+            logger.error(
+                "Evolution API webhook config error HTTP %s: %s",
+                response.status_code,
+                response.text,
+            )
+            raise RuntimeError(
+                f"Evolution API error ({response.status_code}) setting webhook: {response.text}"
+            )
+
+        try:
+            return response.json()
+        except Exception:
+            return {"status": "SUCCESS", "raw_response": response.text}
+
+    def get_webhook(self) -> Dict[str, Any]:
+        """
+        Retrieve current webhook configuration for this instance from Evolution API.
+        """
+        url = f"{self.base_url}/webhook/find/{self.instance}"
+        try:
+            response = self.session.get(url, timeout=self.timeout)
+        except requests.RequestException as e:
+            logger.error("Failed to retrieve webhook settings: %s", e)
+            raise RuntimeError(f"Network error getting webhook: {e}") from e
+
+        if response.status_code not in (200, 201):
+            logger.error(
+                "Evolution API returned HTTP %s getting webhook: %s",
+                response.status_code,
+                response.text,
+            )
+            raise RuntimeError(
+                f"Evolution API error ({response.status_code}) getting webhook: {response.text}"
+            )
+
+        try:
+            return response.json()
+        except Exception:
+            return {"raw_response": response.text}
+
 
 def main() -> None:
     """CLI entrypoint for testing individual and bulk message dispatches."""

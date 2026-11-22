@@ -10,6 +10,8 @@ evolution-api/node_modules/
 # Local state, session files and QR codes
 instances/
 qr.png
+data/
+data/db/
 
 # SQLite databases and journals
 *.sqlite

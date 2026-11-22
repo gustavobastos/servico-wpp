@@ -6,7 +6,7 @@ Build and configure a local, bare-metal WhatsApp gateway using Evolution API v2,
 
 ## Phases
 
-- [ ] **Phase 1: Environment & Bare-Metal Setup** - Verify prerequisites, clone Evolution API repository, and build TypeScript core natively.
+- [x] **Phase 1: Environment & Bare-Metal Setup** - Verify prerequisites, clone Evolution API repository, and build TypeScript core natively. (completed 2026-11-22)
 - [ ] **Phase 2: Hardened Configuration & Persistence** - Generate 32-byte secret key, bind to localhost, and configure embedded SQLite/local cache.
 - [ ] **Phase 3: Process Management & QR Pairing** - Establish PM2 background process and automated instance creation with terminal/PNG QR pairing.
 - [ ] **Phase 4: Client Library & Webhook Receiver** - Implement Python client with anti-ban jitter delays and local webhook listener.
@@ -24,7 +24,7 @@ Build and configure a local, bare-metal WhatsApp gateway using Evolution API v2,
 **Plans**: TBD
 
 Plans:
-- [ ] 01-01: Verify host dependencies, initialize .gitignore, clone Evolution API v2 tag and build native TypeScript assets.
+- [x] 01-01: Verify host dependencies, initialize .gitignore, clone Evolution API v2 tag and build native TypeScript assets.
 
 ### Phase 2: Hardened Configuration & Persistence
 **Goal**: Generate secure credentials, establish local-only network isolation, and configure embedded SQLite storage.
@@ -73,7 +73,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Environment & Bare-Metal Setup | 0/1 | Not started | - |
+| 1. Environment & Bare-Metal Setup | 1/1 | Complete   | 2026-11-22 |
 | 2. Hardened Configuration & Persistence | 0/1 | Not started | - |
 | 3. Process Management & QR Pairing | 0/2 | Not started | - |
 | 4. Client Library & Webhook Receiver | 0/2 | Not started | - |

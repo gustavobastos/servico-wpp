@@ -15,9 +15,9 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Security & Configuration
 
-- [ ] **SEC-01**: Cryptographically secure 32-byte hex API key is generated and stored in `.env`.
-- [ ] **SEC-02**: Server configuration is bound strictly to localhost (`SERVER_HOST=127.0.0.1`, `SERVER_PORT=8080`).
-- [ ] **SEC-03**: Embedded SQLite and local cache enabled without external PostgreSQL or Redis dependencies.
+- [x] **SEC-01**: Cryptographically secure 32-byte hex API key is generated and stored in `.env`.
+- [x] **SEC-02**: Server configuration is bound strictly to localhost (`SERVER_HOST=127.0.0.1`, `SERVER_PORT=8080`).
+- [x] **SEC-03**: Embedded SQLite and local cache enabled without external PostgreSQL or Redis dependencies.
 
 ### Process Management & Pairing
 
@@ -53,9 +53,9 @@ Requirements for initial release. Each maps to roadmap phases.
 | ENV-01 | Phase 1 | Pending |
 | ENV-02 | Phase 1 | Pending |
 | ENV-03 | Phase 1 | Pending |
-| SEC-01 | Phase 2 | Pending |
-| SEC-02 | Phase 2 | Pending |
-| SEC-03 | Phase 2 | Pending |
+| SEC-01 | Phase 2 | Complete |
+| SEC-02 | Phase 2 | Complete |
+| SEC-03 | Phase 2 | Complete |
 | PAIR-01 | Phase 3 | Pending |
 | PAIR-02 | Phase 3 | Pending |
 | MSG-01 | Phase 4 | Pending |

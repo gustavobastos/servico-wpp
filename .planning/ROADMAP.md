@@ -9,7 +9,7 @@ Build and configure a local, bare-metal WhatsApp gateway using Evolution API v2,
 - [x] **Phase 1: Environment & Bare-Metal Setup** - Verify prerequisites, clone Evolution API repository, and build TypeScript core natively. (completed 2026-11-22)
 - [x] **Phase 2: Hardened Configuration & Persistence** - Generate 32-byte secret key, bind to localhost, and configure embedded SQLite/local cache. (completed 2026-11-22)
 - [x] **Phase 3: Process Management & QR Pairing** - Establish PM2 background process and automated instance creation with terminal/PNG QR pairing. (completed 2026-11-22)
-- [ ] **Phase 4: Client Library & Webhook Receiver** - Implement Python client with anti-ban jitter delays and local webhook listener.
+- [x] **Phase 4: Client Library & Webhook Receiver** - Implement Python client with anti-ban jitter delays and local webhook listener. (completed 2026-11-22)
 
 ## Phase Details
 
@@ -85,11 +85,11 @@ Plans:
 
 **Wave 1**
 
-- [ ] 04-01: Implement Python messaging client (`client/whatsapp_client.py`) with anti-ban randomized delays and phone sanitization.
+- [x] 04-01: Implement Python messaging client (`client/whatsapp_client.py`) with anti-ban randomized delays and phone sanitization.
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 04-02: Implement local webhook receiver (`client/webhook_server.py`) and verification tests.
+- [x] 04-02: Implement local webhook receiver (`client/webhook_server.py`) and verification tests.
 
 ## Progress
 
@@ -101,4 +101,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | 1. Environment & Bare-Metal Setup | 1/1 | Complete   | 2026-11-22 |
 | 2. Hardened Configuration & Persistence | 1/1 | Complete   | 2026-11-22 |
 | 3. Process Management & QR Pairing | 2/2 | Complete   | 2026-11-22 |
-| 4. Client Library & Webhook Receiver | 0/2 | Not started | - |
+| 4. Client Library & Webhook Receiver | 2/2 | Complete   | 2026-11-22 |

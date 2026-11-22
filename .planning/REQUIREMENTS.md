@@ -26,9 +26,9 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Messaging Client & Webhooks
 
-- [ ] **MSG-01**: Client wrapper (`whatsapp_client.py`) supports `send_text` with automatic Brazilian phone number sanitization (`55 + DDD + number`).
-- [ ] **MSG-02**: Client wrapper supports `send_bulk` with randomized anti-ban jitter delays (5–15s).
-- [ ] **HOOK-01**: Local webhook server (`webhook_server.py`) on `127.0.0.1:8090` logs incoming messages and delivery statuses.
+- [x] **MSG-01**: Client wrapper (`whatsapp_client.py`) supports `send_text` with automatic Brazilian phone number sanitization (`55 + DDD + number`).
+- [x] **MSG-02**: Client wrapper supports `send_bulk` with randomized anti-ban jitter delays (5–15s).
+- [x] **HOOK-01**: Local webhook server (`webhook_server.py`) on `127.0.0.1:8090` logs incoming messages and delivery statuses.
 
 ## v2 Requirements
 
@@ -58,9 +58,9 @@ Requirements for initial release. Each maps to roadmap phases.
 | SEC-03 | Phase 2 | Complete |
 | PAIR-01 | Phase 3 | Pending |
 | PAIR-02 | Phase 3 | Pending |
-| MSG-01 | Phase 4 | Pending |
-| MSG-02 | Phase 4 | Pending |
-| HOOK-01 | Phase 4 | Pending |
+| MSG-01 | Phase 4 | Complete |
+| MSG-02 | Phase 4 | Complete |
+| HOOK-01 | Phase 4 | Complete |
 
 **Coverage:**
 - v1 requirements: 11 total

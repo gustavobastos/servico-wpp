@@ -8,7 +8,7 @@ Build and configure a local, bare-metal WhatsApp gateway using Evolution API v2,
 
 - [x] **Phase 1: Environment & Bare-Metal Setup** - Verify prerequisites, clone Evolution API repository, and build TypeScript core natively. (completed 2026-11-22)
 - [x] **Phase 2: Hardened Configuration & Persistence** - Generate 32-byte secret key, bind to localhost, and configure embedded SQLite/local cache. (completed 2026-11-22)
-- [ ] **Phase 3: Process Management & QR Pairing** - Establish PM2 background process and automated instance creation with terminal/PNG QR pairing.
+- [x] **Phase 3: Process Management & QR Pairing** - Establish PM2 background process and automated instance creation with terminal/PNG QR pairing. (completed 2026-11-22)
 - [ ] **Phase 4: Client Library & Webhook Receiver** - Implement Python client with anti-ban jitter delays and local webhook listener.
 
 ## Phase Details
@@ -62,11 +62,11 @@ Plans:
 Plans:
 **Wave 1**
 
-- [ ] 03-01: Configure PM2 process management (`ecosystem.config.js`) and start service.
+- [x] 03-01: Configure PM2 process management (`ecosystem.config.js`) and start service.
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 03-02: Create pairing script (`scripts/pair.py`) with terminal and image QR code rendering and connection polling.
+- [x] 03-02: Create pairing script (`scripts/pair.py`) with terminal and image QR code rendering and connection polling.
 
 ### Phase 4: Client Library & Webhook Receiver
 
@@ -95,5 +95,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 |-------|----------------|--------|-----------|
 | 1. Environment & Bare-Metal Setup | 1/1 | Complete   | 2026-11-22 |
 | 2. Hardened Configuration & Persistence | 1/1 | Complete   | 2026-11-22 |
-| 3. Process Management & QR Pairing | 0/2 | Not started | - |
+| 3. Process Management & QR Pairing | 2/2 | Complete   | 2026-11-22 |
 | 4. Client Library & Webhook Receiver | 0/2 | Not started | - |

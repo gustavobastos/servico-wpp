@@ -1,0 +1,60 @@
+const path = require('path');
+const fs = require('fs');
+
+// Simple native dotenv parser to avoid dependency resolution issues
+function loadDotEnv(filePath) {
+  if (!fs.existsSync(filePath)) return {};
+  const content = fs.readFileSync(filePath, 'utf8');
+  const env = {};
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx !== -1) {
+      const key = trimmed.substring(0, eqIdx).trim();
+      let val = trimmed.substring(eqIdx + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      env[key] = val;
+    }
+  }
+  return env;
+}
+
+const envVars = loadDotEnv(path.join(__dirname, '.env'));
+
+module.exports = {
+  apps: [
+    {
+      name: 'evolution-db',
+      script: './scripts/embedded-db.js',
+      args: '__run_daemon',
+      cwd: __dirname,
+      autorestart: true,
+      restart_delay: 2000,
+      max_restarts: 10,
+      error_file: './logs/db-error.log',
+      out_file: './logs/db-out.log',
+      time: true
+    },
+    {
+      name: 'evolution-api',
+      script: './dist/main.js',
+      cwd: path.join(__dirname, 'evolution-api'),
+      autorestart: true,
+      restart_delay: 3000,
+      max_restarts: 10,
+      env: {
+        ...process.env,
+        ...envVars,
+        SERVER_HOST: '127.0.0.1',
+        SERVER_PORT: '8080',
+        NODE_ENV: 'production'
+      },
+      error_file: '../logs/api-error.log',
+      out_file: '../logs/api-out.log',
+      time: true
+    }
+  ]
+};

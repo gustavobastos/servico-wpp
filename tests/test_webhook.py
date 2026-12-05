@@ -12,7 +12,15 @@ import urllib.request
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from client.webhook_server import LOG_FILE, start_server
+from client.webhook_server import (
+    LOG_FILE,
+    NutriaRouterConfig,
+    RabbitMQInboundPublisher,
+    build_allowed_number_map,
+    resolve_registered_number,
+    start_server,
+    strip_nutria_prefix,
+)
 from client.whatsapp_client import WhatsAppClient
 
 
@@ -141,7 +149,7 @@ class TestWhatsAppClientWebhookConfig(unittest.TestCase):
 
     def setUp(self):
         self.client = WhatsAppClient(
-            base_url="http://127.0.0.1:8080",
+            base_url="http://127.0.0.1:28080",
             api_key="mock-api-key",
             instance="pessoal",
         )
@@ -155,7 +163,7 @@ class TestWhatsAppClientWebhookConfig(unittest.TestCase):
         mock_post.return_value = mock_response
 
         res = self.client.set_webhook(
-            webhook_url="http://127.0.0.1:8090/webhook",
+            webhook_url="http://127.0.0.1:28090/webhook",
             enabled=True,
             events=["MESSAGES_UPSERT", "SEND_MESSAGE"],
         )
@@ -163,13 +171,13 @@ class TestWhatsAppClientWebhookConfig(unittest.TestCase):
         self.assertEqual(res, {"webhook": {"enabled": True}})
         mock_post.assert_called_once()
         args, kwargs = mock_post.call_args
-        self.assertEqual(args[0], "http://127.0.0.1:8080/webhook/set/pessoal")
+        self.assertEqual(args[0], "http://127.0.0.1:28080/webhook/set/pessoal")
         self.assertEqual(
             kwargs["json"],
             {
                 "webhook": {
                     "enabled": True,
-                    "url": "http://127.0.0.1:8090/webhook",
+                    "url": "http://127.0.0.1:28090/webhook",
                     "byEvents": False,
                     "base64": False,
                     "events": ["MESSAGES_UPSERT", "SEND_MESSAGE"],
@@ -184,17 +192,230 @@ class TestWhatsAppClientWebhookConfig(unittest.TestCase):
         mock_response.status_code = 200
         mock_response.json.return_value = {
             "enabled": True,
-            "url": "http://127.0.0.1:8090/webhook",
+            "url": "http://127.0.0.1:28090/webhook",
         }
         mock_get.return_value = mock_response
 
         res = self.client.get_webhook()
 
-        self.assertEqual(res["url"], "http://127.0.0.1:8090/webhook")
+        self.assertEqual(res["url"], "http://127.0.0.1:28090/webhook")
         mock_get.assert_called_once_with(
-            "http://127.0.0.1:8080/webhook/find/pessoal",
+            "http://127.0.0.1:28080/webhook/find/pessoal",
             timeout=15,
         )
+
+
+class _RecordingPublisher:
+    def __init__(self):
+        self.published = []
+
+    def publish(self, payload):
+        self.published.append(payload)
+
+
+class TestNutriaWebhookRouting(unittest.TestCase):
+    """Unit and HTTP integration tests for Nutria conversation filtering and routing."""
+
+    def test_allowed_number_map_handles_brazilian_ninth_digit(self):
+        allowed = build_allowed_number_map(["31993142803"])
+        self.assertEqual(allowed.get("5531993142803"), "5531993142803")
+        self.assertEqual(allowed.get("553193142803"), "5531993142803")
+
+    def test_resolve_registered_number(self):
+        allowed = build_allowed_number_map(["31993142803"])
+        self.assertEqual(
+            resolve_registered_number(
+                {"remoteJid": "553193142803@s.whatsapp.net"}, "", allowed
+            ),
+            "5531993142803",
+        )
+        self.assertEqual(
+            resolve_registered_number(
+                {"remoteJid": "123456@lid", "remoteJidAlt": "5531993142803@s.whatsapp.net"},
+                "",
+                allowed,
+            ),
+            "5531993142803",
+        )
+        self.assertIsNone(
+            resolve_registered_number(
+                {"remoteJid": "5531993142803-12345@g.us"}, "5531993142803@s.whatsapp.net", allowed
+            )
+        )
+        self.assertIsNone(
+            resolve_registered_number(
+                {"remoteJid": "5511999999999@s.whatsapp.net"}, "", allowed
+            )
+        )
+
+    def test_strip_nutria_prefix(self):
+        self.assertEqual(strip_nutria_prefix("nutria bom dia"), "bom dia")
+        self.assertEqual(strip_nutria_prefix("  Nutria   olá\nmundo "), "olá\nmundo")
+        self.assertIsNone(strip_nutria_prefix("nutria"))
+        self.assertIsNone(strip_nutria_prefix("nutria   "))
+        self.assertIsNone(strip_nutria_prefix("nutriacao hoje"))
+        self.assertIsNone(strip_nutria_prefix("oi nutria"))
+
+    def test_http_routing_publishes_only_matching_nutria_messages(self):
+        publisher = _RecordingPublisher()
+        config = NutriaRouterConfig(allowed_numbers=("31993142803",))
+        server = start_server(
+            host="127.0.0.1", port=0, router_config=config, publisher=publisher
+        )
+        host, port = server.server_address
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        time.sleep(0.05)
+
+        def post_event(payload):
+            body = json.dumps(payload).encode("utf-8")
+            req = urllib.request.Request(
+                f"http://{host}:{port}/webhook",
+                data=body,
+                headers={
+                    "Content-Type": "application/json",
+                    "Content-Length": str(len(body)),
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+
+        try:
+            # 1. Matching chat (12-digit Brazilian JID, fromMe=True) with nutria prefix
+            post_event(
+                {
+                    "event": "messages.upsert",
+                    "instance": "pessoal",
+                    "data": {
+                        "key": {
+                            "remoteJid": "553193142803@s.whatsapp.net",
+                            "fromMe": True,
+                            "id": "NUTRIA_MSG_1",
+                        },
+                        "message": {"conversation": "nutria registrar almoço 500kcal"},
+                        "messageTimestamp": 1700000100,
+                    },
+                }
+            )
+            # Duplicate msg id should be ignored
+            post_event(
+                {
+                    "event": "messages.upsert",
+                    "instance": "pessoal",
+                    "data": {
+                        "key": {
+                            "remoteJid": "553193142803@s.whatsapp.net",
+                            "fromMe": True,
+                            "id": "NUTRIA_MSG_1",
+                        },
+                        "message": {"conversation": "nutria registrar almoço 500kcal"},
+                        "messageTimestamp": 1700000100,
+                    },
+                }
+            )
+            # 2. Matching chat (13-digit JID, fromMe=False) with Nutria extendedTextMessage
+            post_event(
+                {
+                    "event": "messages.upsert",
+                    "instance": "pessoal",
+                    "data": {
+                        "key": {
+                            "remoteJid": "5531993142803@s.whatsapp.net",
+                            "fromMe": False,
+                            "id": "NUTRIA_MSG_2",
+                        },
+                        "message": {"extendedTextMessage": {"text": "Nutria café da manhã"}},
+                        "messageTimestamp": 1700000200,
+                    },
+                }
+            )
+            # 3. Matching chat WITHOUT nutria prefix -> ignored
+            post_event(
+                {
+                    "event": "messages.upsert",
+                    "instance": "pessoal",
+                    "data": {
+                        "key": {
+                            "remoteJid": "553193142803@s.whatsapp.net",
+                            "fromMe": True,
+                            "id": "NON_NUTRIA_MSG",
+                        },
+                        "message": {"conversation": "mensagem normal"},
+                    },
+                }
+            )
+            # 4. Unregistered number WITH nutria prefix -> ignored
+            post_event(
+                {
+                    "event": "messages.upsert",
+                    "instance": "pessoal",
+                    "data": {
+                        "key": {
+                            "remoteJid": "5511987654321@s.whatsapp.net",
+                            "fromMe": False,
+                            "id": "OTHER_USER_MSG",
+                        },
+                        "message": {"conversation": "nutria intruso"},
+                    },
+                }
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2.0)
+
+        self.assertEqual(len(publisher.published), 2)
+        self.assertEqual(
+            publisher.published[0],
+            {
+                "from": "5531993142803",
+                "text": "registrar almoço 500kcal",
+                "instance": "pessoal",
+                "message_id": "NUTRIA_MSG_1",
+                "timestamp": 1700000100,
+            },
+        )
+        self.assertEqual(
+            publisher.published[1],
+            {
+                "from": "5531993142803",
+                "text": "café da manhã",
+                "instance": "pessoal",
+                "message_id": "NUTRIA_MSG_2",
+                "timestamp": 1700000200,
+            },
+        )
+
+
+class TestRabbitMQInboundPublisher(unittest.TestCase):
+    """Unit tests for RabbitMQInboundPublisher."""
+
+    @patch("client.webhook_server.pika.BlockingConnection")
+    def test_publish_sends_json_to_in_queue(self, mock_conn_cls):
+        mock_conn = MagicMock()
+        mock_conn.is_closed = False
+        mock_conn.is_open = True
+        mock_channel = MagicMock()
+        mock_channel.is_closed = False
+        mock_conn.channel.return_value = mock_channel
+        mock_conn_cls.return_value = mock_conn
+
+        pub = RabbitMQInboundPublisher(NutriaRouterConfig())
+        pub.publish({"from": "5531993142803", "text": "teste"})
+
+        mock_channel.queue_declare.assert_called_once_with(
+            queue="q.nutria.in.wpp", passive=True
+        )
+        mock_channel.basic_publish.assert_called_once()
+        _, kwargs = mock_channel.basic_publish.call_args
+        self.assertEqual(kwargs["exchange"], "dlx.nutria")
+        self.assertEqual(kwargs["routing_key"], "mensagem.do.usuario")
+        self.assertEqual(
+            json.loads(kwargs["body"].decode("utf-8")),
+            {"from": "5531993142803", "text": "teste"},
+        )
+        pub.close()
 
 
 if __name__ == "__main__":

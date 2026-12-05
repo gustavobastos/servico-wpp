@@ -92,3 +92,13 @@ Items acknowledged and carried forward from previous milestone close:
 Last session: 2026-11-22 13:00
 Stopped at: Project initialized, Phase 1 ready to plan
 Resume file: None
+
+## Quick Tasks Completed
+
+| Task | Date | Status | Summary |
+|------|------|--------|---------|
+| `20261204-rabbitmq-out-consumer` | 2026-12-04 | complete | [SUMMARY](quick/20261204-rabbitmq-out-consumer/SUMMARY.md) |
+| `20261205-nutria-inbound-webhook` | 2026-12-05 | complete | [SUMMARY](quick/20261205-nutria-inbound-webhook/SUMMARY.md) |
+| `20261205-nutria-in-consumer` | 2026-12-05 | complete | [SUMMARY](quick/20261205-nutria-in-consumer/SUMMARY.md) |
+| `261205-nxf-remove-nutria-in-consumer` | 2026-12-05 | complete | [SUMMARY](quick/261205-nxf-remove-nutria-in-consumer/SUMMARY.md) |
+| `261205-o5i-publish-inbound-nutria-messages-to-dlx-n` | 2026-12-05 | complete | [SUMMARY](quick/261205-o5i-publish-inbound-nutria-messages-to-dlx-n/SUMMARY.md) |

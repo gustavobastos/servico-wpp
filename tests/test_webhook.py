@@ -19,6 +19,7 @@ from client.webhook_server import (
     build_allowed_number_map,
     resolve_registered_number,
     start_server,
+    strip_ivo_prefix,
     strip_nutria_prefix,
 )
 from client.whatsapp_client import WhatsAppClient
@@ -416,6 +417,131 @@ class TestRabbitMQInboundPublisher(unittest.TestCase):
             {"from": "5531993142803", "text": "teste"},
         )
         pub.close()
+
+
+class TestIvoWebhookRouting(unittest.TestCase):
+    """Unit and HTTP routing tests for `ivo` prefix messages -> q.ivo.in.wpp."""
+
+    def test_strip_ivo_prefix(self):
+        self.assertEqual(strip_ivo_prefix("ivo saldo"), "saldo")
+        self.assertEqual(strip_ivo_prefix("  IVO   aportes do mês\nlinha 2"), "aportes do mês\nlinha 2")
+        self.assertIsNone(strip_ivo_prefix("ivo"))
+        self.assertIsNone(strip_ivo_prefix("ivo   "))
+        self.assertIsNone(strip_ivo_prefix("ivonaldo oi"))
+        self.assertIsNone(strip_ivo_prefix("nutria almoço"))
+
+    def test_ivo_from_env_defaults(self):
+        cfg = NutriaRouterConfig.ivo_from_env()
+        self.assertEqual(cfg.vhost, "ivo_ext_wpp")
+        self.assertEqual(cfg.in_queue, "q.ivo.in.wpp")
+        self.assertEqual(cfg.in_dlq, "q.ivo.in.wpp.dlq")
+        self.assertEqual(cfg.in_exchange, "dlx.ivo")
+        self.assertEqual(cfg.in_routing_key, "ivo.in.mensagemdousuario")
+        self.assertEqual(cfg.message_ttl, 120)
+        self.assertIsNone(cfg.delivery_limit)
+
+    def test_http_routing_publishes_ivo_messages_to_ivo_publisher(self):
+        nutria_pub = _RecordingPublisher()
+        ivo_pub = _RecordingPublisher()
+        nutria_cfg = NutriaRouterConfig(allowed_numbers=("31993142803",))
+        ivo_cfg = NutriaRouterConfig(
+            vhost="ivo_ext_wpp",
+            in_queue="q.ivo.in.wpp",
+            in_dlq="q.ivo.in.wpp.dlq",
+            in_exchange="dlx.ivo",
+            in_routing_key="ivo.in.mensagemdousuario",
+            dlx="dlx.ivo",
+            delivery_limit=None,
+            message_ttl=120,
+            allowed_numbers=("31993142803",),
+        )
+        server = start_server(
+            "127.0.0.1",
+            0,
+            router_config=nutria_cfg,
+            publisher=nutria_pub,
+            ivo_router_config=ivo_cfg,
+            ivo_publisher=ivo_pub,
+        )
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def post_event(payload):
+            data = json.dumps(payload).encode("utf-8")
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/webhook",
+                data=data,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+
+        try:
+            post_event(
+                {
+                    "event": "messages.upsert",
+                    "instance": "pessoal",
+                    "data": {
+                        "key": {
+                            "remoteJid": "553193142803@s.whatsapp.net",
+                            "fromMe": True,
+                            "id": "IVO_MSG_1",
+                        },
+                        "message": {"conversation": "ivo qual meu saldo?"},
+                        "messageTimestamp": 1700000300,
+                    },
+                }
+            )
+            # Duplicate should be skipped
+            post_event(
+                {
+                    "event": "messages.upsert",
+                    "instance": "pessoal",
+                    "data": {
+                        "key": {
+                            "remoteJid": "553193142803@s.whatsapp.net",
+                            "fromMe": True,
+                            "id": "IVO_MSG_1",
+                        },
+                        "message": {"conversation": "ivo qual meu saldo?"},
+                        "messageTimestamp": 1700000300,
+                    },
+                }
+            )
+            # Unregistered number with ivo prefix -> ignored
+            post_event(
+                {
+                    "event": "messages.upsert",
+                    "instance": "pessoal",
+                    "data": {
+                        "key": {
+                            "remoteJid": "5511987654321@s.whatsapp.net",
+                            "fromMe": False,
+                            "id": "IVO_INTRUSO",
+                        },
+                        "message": {"conversation": "ivo intruso"},
+                    },
+                }
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2.0)
+
+        self.assertEqual(len(nutria_pub.published), 0)
+        self.assertEqual(len(ivo_pub.published), 1)
+        self.assertEqual(
+            ivo_pub.published[0],
+            {
+                "from": "5531993142803",
+                "text": "qual meu saldo?",
+                "instance": "pessoal",
+                "message_id": "IVO_MSG_1",
+                "timestamp": 1700000300,
+            },
+        )
 
 
 if __name__ == "__main__":

@@ -34,6 +34,7 @@ LOG_FILE = LOGS_DIR / "webhook.log"
 MAX_PAYLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 
 NUTRIA_PREFIX_RE = re.compile(r"^\s*nutria(?:\s+|$)(.*)$", re.IGNORECASE | re.DOTALL)
+IVO_PREFIX_RE = re.compile(r"^\s*ivo(?:\s+|$)(.*)$", re.IGNORECASE | re.DOTALL)
 
 logger = logging.getLogger("webhook_receiver")
 
@@ -61,7 +62,7 @@ setup_logging()
 
 @dataclass(frozen=True)
 class NutriaRouterConfig:
-    """Configuration for Nutria inbound webhook filtering and RabbitMQ publishing."""
+    """Configuration for inbound webhook prefix filtering and RabbitMQ publishing."""
 
     host: str = "127.0.0.1"
     port: int = 5672
@@ -73,9 +74,14 @@ class NutriaRouterConfig:
     in_exchange: str = "dlx.nutria"
     in_routing_key: str = "mensagem.do.usuario"
     dlx: str = "dlx.nutria"
-    delivery_limit: int = 3
+    delivery_limit: Optional[int] = 3
+    message_ttl: Optional[int] = None
     heartbeat: int = 60
     allowed_numbers: Tuple[str, ...] = ("31993142803",)
+
+    @staticmethod
+    def _parse_allowed_numbers(raw_numbers: str) -> Tuple[str, ...]:
+        return tuple(n.strip() for n in raw_numbers.split(",") if n.strip())
 
     @classmethod
     def from_env(cls, dotenv_path: Optional[Path] = None) -> "NutriaRouterConfig":
@@ -84,11 +90,6 @@ class NutriaRouterConfig:
 
         def get_val(key: str, default: str) -> str:
             return os.environ.get(key) or env_file.get(key) or default
-
-        raw_numbers = get_val("NUTRIA_ALLOWED_NUMBERS", "31993142803")
-        parsed_numbers = tuple(
-            n.strip() for n in raw_numbers.split(",") if n.strip()
-        )
 
         return cls(
             host=get_val("RABBITMQ_HOST", "127.0.0.1"),
@@ -103,7 +104,46 @@ class NutriaRouterConfig:
             dlx=get_val("RABBITMQ_DLX", "dlx.nutria"),
             delivery_limit=int(get_val("RABBITMQ_IN_DELIVERY_LIMIT", "3")),
             heartbeat=int(get_val("RABBITMQ_HEARTBEAT", "60")),
-            allowed_numbers=parsed_numbers,
+            allowed_numbers=cls._parse_allowed_numbers(
+                get_val("NUTRIA_ALLOWED_NUMBERS", "31993142803")
+            ),
+        )
+
+    @classmethod
+    def ivo_from_env(cls, dotenv_path: Optional[Path] = None) -> "NutriaRouterConfig":
+        """Load Controle de Investimentos (Ivo) inbound router and RabbitMQ configuration."""
+        env_file = load_dotenv(dotenv_path) if dotenv_path else load_dotenv()
+
+        def get_val(key: str, default: str) -> str:
+            return os.environ.get(key) or env_file.get(key) or default
+
+        ttl_raw = get_val("RABBITMQ_IVO_IN_TTL", "120").strip()
+        message_ttl = int(ttl_raw) if ttl_raw else None
+
+        dl_raw = get_val("RABBITMQ_IVO_IN_DELIVERY_LIMIT", "").strip()
+        delivery_limit = int(dl_raw) if dl_raw else None
+
+        dlx = get_val("RABBITMQ_IVO_DLX", "dlx.ivo")
+        allowed_raw = get_val(
+            "IVO_ALLOWED_NUMBERS",
+            get_val("NUTRIA_ALLOWED_NUMBERS", "31993142803"),
+        )
+
+        return cls(
+            host=get_val("RABBITMQ_HOST", "127.0.0.1"),
+            port=int(get_val("RABBITMQ_PORT", "5672")),
+            vhost=get_val("RABBITMQ_IVO_VHOST", "ivo_ext_wpp"),
+            user=get_val("RABBITMQ_USER", "guest"),
+            password=get_val("RABBITMQ_PASS", "guest"),
+            in_queue=get_val("RABBITMQ_IVO_IN_QUEUE", "q.ivo.in.wpp"),
+            in_dlq=get_val("RABBITMQ_IVO_IN_DLQ", "q.ivo.in.wpp.dlq"),
+            in_exchange=get_val("RABBITMQ_IVO_IN_EXCHANGE", dlx),
+            in_routing_key=get_val("RABBITMQ_IVO_IN_ROUTING_KEY", "ivo.in.mensagemdousuario"),
+            dlx=dlx,
+            delivery_limit=delivery_limit,
+            message_ttl=message_ttl,
+            heartbeat=int(get_val("RABBITMQ_HEARTBEAT", "60")),
+            allowed_numbers=cls._parse_allowed_numbers(allowed_raw),
         )
 
 
@@ -199,19 +239,33 @@ def extract_message_text(data: Dict[str, Any]) -> str:
     )
 
 
+def _strip_prefix_regex(text: str, pattern: re.Pattern) -> Optional[str]:
+    """Strip a compiled command prefix regex and return non-empty remainder, else None."""
+    if not isinstance(text, str) or not text:
+        return None
+    match = pattern.match(text)
+    if not match:
+        return None
+    cleaned = match.group(1).strip()
+    return cleaned or None
+
+
 def strip_nutria_prefix(text: str) -> Optional[str]:
     """
     If text starts with 'nutria' (case-insensitive, followed by whitespace or EOL),
     return the remaining message stripped of surrounding whitespace; otherwise None.
     Returns None if nothing remains after stripping the prefix.
     """
-    if not isinstance(text, str) or not text:
-        return None
-    match = NUTRIA_PREFIX_RE.match(text)
-    if not match:
-        return None
-    cleaned = match.group(1).strip()
-    return cleaned or None
+    return _strip_prefix_regex(text, NUTRIA_PREFIX_RE)
+
+
+def strip_ivo_prefix(text: str) -> Optional[str]:
+    """
+    If text starts with 'ivo' (case-insensitive, followed by whitespace or EOL),
+    return the remaining message stripped of surrounding whitespace; otherwise None.
+    Returns None if nothing remains after stripping the prefix.
+    """
+    return _strip_prefix_regex(text, IVO_PREFIX_RE)
 
 
 class RabbitMQInboundPublisher:
@@ -256,15 +310,19 @@ class RabbitMQInboundPublisher:
                 exchange=self.config.dlx,
                 routing_key=self.config.in_dlq,
             )
+            queue_args: Dict[str, Any] = {
+                "x-queue-type": "quorum",
+                "x-dead-letter-exchange": self.config.dlx,
+            }
+            if self.config.delivery_limit is not None:
+                queue_args["x-dead-letter-routing-key"] = self.config.in_dlq
+                queue_args["x-delivery-limit"] = self.config.delivery_limit
+            if self.config.message_ttl is not None:
+                queue_args["x-message-ttl"] = self.config.message_ttl
             self._channel.queue_declare(
                 queue=self.config.in_queue,
                 durable=True,
-                arguments={
-                    "x-queue-type": "quorum",
-                    "x-dead-letter-exchange": self.config.dlx,
-                    "x-dead-letter-routing-key": self.config.in_dlq,
-                    "x-delivery-limit": self.config.delivery_limit,
-                },
+                arguments=queue_args,
             )
             if self.config.in_exchange != self.config.dlx:
                 self._channel.exchange_declare(
@@ -323,7 +381,7 @@ class RabbitMQInboundPublisher:
 
 
 class NutriaWebhookServer(ThreadingHTTPServer):
-    """ThreadingHTTPServer carrying Nutria routing state and RabbitMQ publisher."""
+    """ThreadingHTTPServer carrying Nutria and Ivo routing state and RabbitMQ publishers."""
 
     def __init__(
         self,
@@ -331,6 +389,8 @@ class NutriaWebhookServer(ThreadingHTTPServer):
         RequestHandlerClass: Any,
         router_config: Optional[NutriaRouterConfig] = None,
         publisher: Optional[Any] = None,
+        ivo_router_config: Optional[NutriaRouterConfig] = None,
+        ivo_publisher: Optional[Any] = None,
     ):
         self.router_config = router_config or NutriaRouterConfig.from_env()
         self.allowed_number_map = build_allowed_number_map(
@@ -341,6 +401,17 @@ class NutriaWebhookServer(ThreadingHTTPServer):
             if publisher is not None
             else RabbitMQInboundPublisher(self.router_config)
         )
+
+        self.ivo_router_config = ivo_router_config or NutriaRouterConfig.ivo_from_env()
+        self.ivo_allowed_number_map = build_allowed_number_map(
+            self.ivo_router_config.allowed_numbers
+        )
+        self.ivo_publisher = (
+            ivo_publisher
+            if ivo_publisher is not None
+            else RabbitMQInboundPublisher(self.ivo_router_config)
+        )
+
         self._seen_msg_ids: Deque[str] = deque(maxlen=512)
         self._seen_lock = threading.Lock()
         super().__init__(server_address, RequestHandlerClass)
@@ -451,16 +522,17 @@ class WebhookHandler(BaseHTTPRequestHandler):
             summary,
         )
 
-        self._route_nutria_if_applicable(event, instance, sender, data)
+        self._route_inbound_if_applicable(event, instance, sender, data)
 
         self._send_json(HTTPStatus.OK, {"status": "SUCCESS"})
 
-    def _route_nutria_if_applicable(
+    def _route_inbound_if_applicable(
         self, event: str, instance: str, sender: str, data: Any
     ) -> None:
         """
         If event is MESSAGES_UPSERT from a registered conversation and text
-        starts with 'nutria', strip the prefix and publish to q.nutria.in.wpp.
+        starts with 'nutria' or 'ivo', strip the prefix and publish to the
+        corresponding inbound RabbitMQ queue.
         """
         normalized_event = event.upper().replace(".", "_").replace("-", "_")
         if normalized_event != "MESSAGES_UPSERT" or not isinstance(data, dict):
@@ -474,45 +546,57 @@ class WebhookHandler(BaseHTTPRequestHandler):
         if not isinstance(key, dict):
             return
 
-        registered_number = resolve_registered_number(
-            key, sender, server.allowed_number_map
-        )
-        if not registered_number:
-            return
-
         raw_text = extract_message_text(data)
-        cleaned_text = strip_nutria_prefix(raw_text)
-        if not cleaned_text:
+        if not raw_text:
             return
 
-        msg_id = str(key.get("id") or "")
-        if not server.mark_message_seen(msg_id):
-            logger.info("Skipping duplicate Nutria message id=%s", msg_id)
+        routes = (
+            ("Nutria", strip_nutria_prefix, server.allowed_number_map, server.router_config, server.publisher),
+            ("Ivo", strip_ivo_prefix, server.ivo_allowed_number_map, server.ivo_router_config, server.ivo_publisher),
+        )
+
+        for label, strip_fn, allowed_map, cfg, pub in routes:
+            if pub is None:
+                continue
+            cleaned_text = strip_fn(raw_text)
+            if not cleaned_text:
+                continue
+
+            registered_number = resolve_registered_number(key, sender, allowed_map)
+            if not registered_number:
+                continue
+
+            msg_id = str(key.get("id") or "")
+            if not server.mark_message_seen(msg_id):
+                logger.info("Skipping duplicate %s message id=%s", label, msg_id)
+                return
+
+            outbound_payload = {
+                "from": registered_number,
+                "text": cleaned_text,
+                "instance": instance,
+                "message_id": msg_id,
+                "timestamp": data.get("messageTimestamp"),
+            }
+
+            try:
+                pub.publish(outbound_payload)
+                logger.info(
+                    "Routed %s message id=%s from=%s to queue '%s'",
+                    label,
+                    msg_id or "N/A",
+                    registered_number,
+                    cfg.in_queue,
+                )
+            except Exception as exc:
+                logger.error(
+                    "Failed to publish %s message id=%s to queue '%s': %s",
+                    label,
+                    msg_id or "N/A",
+                    cfg.in_queue,
+                    exc,
+                )
             return
-
-        outbound_payload = {
-            "from": registered_number,
-            "text": cleaned_text,
-            "instance": instance,
-            "message_id": msg_id,
-            "timestamp": data.get("messageTimestamp"),
-        }
-
-        try:
-            server.publisher.publish(outbound_payload)
-            logger.info(
-                "Routed Nutria message id=%s from=%s to queue '%s'",
-                msg_id or "N/A",
-                registered_number,
-                server.router_config.in_queue,
-            )
-        except Exception as exc:
-            logger.error(
-                "Failed to publish Nutria message id=%s to queue '%s': %s",
-                msg_id or "N/A",
-                server.router_config.in_queue,
-                exc,
-            )
 
     def _extract_event_summary(
         self, event: str, instance: str, sender: str, data: Any
@@ -551,6 +635,8 @@ def start_server(
     port: int = 28090,
     router_config: Optional[NutriaRouterConfig] = None,
     publisher: Optional[Any] = None,
+    ivo_router_config: Optional[NutriaRouterConfig] = None,
+    ivo_publisher: Optional[Any] = None,
 ) -> NutriaWebhookServer:
     """Create and return a NutriaWebhookServer bound to host and port."""
     setup_logging()
@@ -560,6 +646,8 @@ def start_server(
         WebhookHandler,
         router_config=router_config,
         publisher=publisher,
+        ivo_router_config=ivo_router_config,
+        ivo_publisher=ivo_publisher,
     )
     logger.info("Webhook server initialized and listening on http://%s:%d", host, port)
     return server
@@ -607,6 +695,8 @@ def main() -> None:
     finally:
         if isinstance(server.publisher, RabbitMQInboundPublisher):
             server.publisher.close()
+        if isinstance(server.ivo_publisher, RabbitMQInboundPublisher):
+            server.ivo_publisher.close()
         server.server_close()
         logger.info("Webhook server stopped.")
 

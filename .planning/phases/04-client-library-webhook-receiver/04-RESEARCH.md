@@ -10,7 +10,7 @@
 No CONTEXT.md provided — planning guided by PROJECT.md, REQUIREMENTS.md, and ROADMAP.md directives:
 - **Client Wrapper (`whatsapp_client.py`)**: Provide a reusable Python client with `send_text` that automatically formats Brazilian phone numbers (`55 + DDD + number`) [VERIFIED: REQUIREMENTS.md MSG-01].
 - **Anti-Ban Jitter**: Support bulk message sending (`send_bulk`) with randomized delays between 5 and 15 seconds to prevent spam detection and automated account bans [VERIFIED: REQUIREMENTS.md MSG-02, PROJECT.md].
-- **Local Webhook Receiver (`webhook_server.py`)**: Run a local HTTP webhook server bound strictly to loopback `127.0.0.1:8090` that logs incoming messages and delivery statuses [VERIFIED: REQUIREMENTS.md HOOK-01].
+- **Local Webhook Receiver (`webhook_server.py`)**: Run a local HTTP webhook server bound strictly to loopback `127.0.0.1:28090` that logs incoming messages and delivery statuses [VERIFIED: REQUIREMENTS.md HOOK-01].
 - **Zero Heavyweight/External Dependencies**: Minimal local footprint using host Python 3 and standard library or existing `requests` library [VERIFIED: PROJECT.md].
 - **Security Boundary**: All communication strictly over loopback `127.0.0.1` authenticated via `AUTHENTICATION_API_KEY` from `.env` [VERIFIED: PROJECT.md, SEC-01, SEC-02].
 </user_constraints>
@@ -22,7 +22,7 @@ No CONTEXT.md provided — planning guided by PROJECT.md, REQUIREMENTS.md, and R
 |------------|-------------|----------------|-----------|
 | Phone Sanitization & Formatting | Client Library (`whatsapp_client.py`) | Application Layer | Normalizes varied input formats (e.g. `(11) 98765-4321`, `11987654321`, `+55...`) into standard WhatsApp E.164 without `+` before API dispatch |
 | Message Dispatch & Anti-Ban Rate Limiting | Client Library (`whatsapp_client.py`) | Network Loopback | Handles HTTP communication with Evolution API `/message/sendText/:instance` and enforces randomized jitter intervals (5-15s) |
-| Webhook Event Ingestion & Parsing | Local Server (`webhook_server.py`) | Daemon Supervisor / App | Binds to `127.0.0.1:8090`, ingests Evolution API webhook events (`MESSAGES_UPSERT`, `SEND_MESSAGE`, `CONNECTION_UPDATE`), extracts relevant payloads, and logs output |
+| Webhook Event Ingestion & Parsing | Local Server (`webhook_server.py`) | Daemon Supervisor / App | Binds to `127.0.0.1:28090`, ingests Evolution API webhook events (`MESSAGES_UPSERT`, `SEND_MESSAGE`, `CONNECTION_UPDATE`), extracts relevant payloads, and logs output |
 | Webhook Subscription Configuration | Client / Config Utility | API/Backend | Configures Evolution API instance webhook endpoint via `POST /webhook/set/:instance` |
 </architectural_responsibility_map>
 
@@ -43,19 +43,19 @@ Evolution API v2 exposes REST endpoints for messaging and event webhooks:
      {
        "webhook": {
          "enabled": true,
-         "url": "http://127.0.0.1:8090/webhook",
+         "url": "http://127.0.0.1:28090/webhook",
          "byEvents": false,
          "base64": false,
          "events": ["MESSAGES_UPSERT", "SEND_MESSAGE", "CONNECTION_UPDATE"]
        }
      }
      ```
-3. **Webhook Reception**: Evolution API forwards events as HTTP POST requests to `http://127.0.0.1:8090/webhook`.
+3. **Webhook Reception**: Evolution API forwards events as HTTP POST requests to `http://127.0.0.1:28090/webhook`.
    - Event types include `MESSAGES_UPSERT` (new incoming and outgoing messages), `SEND_MESSAGE` (dispatched message ack), and `MESSAGES_UPDATE` (delivery/read status ticks).
 
 The client implementation requires two distinct components:
 - `client/whatsapp_client.py`: An ergonomic Python class `WhatsAppClient` that reads `.env` configuration, sanitizes phone numbers, sends single messages, executes bulk queues with 5-15s randomized sleep intervals, and manages webhook registration.
-- `client/webhook_server.py`: A lightweight, robust HTTP server using Python's built-in `http.server.ThreadingHTTPServer` running on port 8090 that logs received payloads to console and `logs/webhook.log`.
+- `client/webhook_server.py`: A lightweight, robust HTTP server using Python's built-in `http.server.ThreadingHTTPServer` running on port 28090 that logs received payloads to console and `logs/webhook.log`.
 </research_summary>
 
 <standard_stack>
@@ -87,7 +87,7 @@ sequenceDiagram
     actor App as Caller Script / User
     participant Client as WhatsAppClient (client/whatsapp_client.py)
     participant API as Evolution API (127.0.0.1:8080)
-    participant Receiver as Webhook Server (127.0.0.1:8090)
+    participant Receiver as Webhook Server (127.0.0.1:28090)
 
     Note over Client: Step 1: Sanitize phone numbers (55 + DDD + 8/9 digits)
     App->>Client: send_bulk([("11987654321", "Msg 1"), ("21987654321", "Msg 2")])
@@ -123,7 +123,7 @@ sequenceDiagram
 
 ### Local Webhook Receiver Specification
 
-- Server class: `ThreadingHTTPServer(('127.0.0.1', 8090), WebhookHandler)`
+- Server class: `ThreadingHTTPServer(('127.0.0.1', 28090), WebhookHandler)`
 - Endpoints:
   - `POST /webhook` and `POST /`: Reads `Content-Length`, decodes JSON body, logs event metadata (event type, instance, sender, text summary), and returns HTTP 200 `{"status": "ok"}`.
   - `GET /health`: Returns HTTP 200 `{"status": "healthy"}` for automated tests.
@@ -145,7 +145,7 @@ tests/
 ```
 
 ### Anti-Patterns to Avoid
-- **Hardcoding host/port or API keys**: Always read from `.env` with fallback to `127.0.0.1:8080` / `127.0.0.1:8090`.
+- **Hardcoding host/port or API keys**: Always read from `.env` with fallback to `127.0.0.1:8080` / `127.0.0.1:28090`.
 - **Parallel bulk bursting**: Never use `ThreadPoolExecutor` or async concurrent requests for batch sending to WhatsApp; simultaneous requests from the same session cause immediate anti-spam flags.
 - **Dropping the Brazilian area code (DDD) or country code (55)**: WhatsApp Baileys rejects or routes incorrectly without full country and area codes.
 </architecture_patterns>
@@ -163,7 +163,7 @@ tests/
 
 | Threat | Severity | Mitigation |
 |--------|----------|------------|
-| Unauthorized Webhook Ingestion | Medium | Webhook server binds strictly to `127.0.0.1:8090`; rejects external connections. |
+| Unauthorized Webhook Ingestion | Medium | Webhook server binds strictly to `127.0.0.1:28090`; rejects external connections. |
 | API Key Leakage | High | Client reads `AUTHENTICATION_API_KEY` from `.env` without printing keys to console logs or error traces. |
 | Denial of Service / Memory Leak via Webhook Payloads | Low | Limit max payload size read in `BaseHTTPRequestHandler` (e.g. 10MB limit). |
 | Account Ban / Spam Flagging | High | Sequential execution with 5-15s randomized sleep delays in `send_bulk`. |

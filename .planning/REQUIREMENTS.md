@@ -16,7 +16,7 @@ Requirements for initial release. Each maps to roadmap phases.
 ### Security & Configuration
 
 - [x] **SEC-01**: Cryptographically secure 32-byte hex API key is generated and stored in `.env`.
-- [x] **SEC-02**: Server configuration is bound strictly to localhost (`SERVER_HOST=127.0.0.1`, `SERVER_PORT=8080`).
+- [x] **SEC-02**: Server configuration is bound strictly to localhost (`SERVER_HOST=127.0.0.1`, `SERVER_PORT=28080`).
 - [x] **SEC-03**: Embedded SQLite and local cache enabled without external PostgreSQL or Redis dependencies.
 
 ### Process Management & Pairing
@@ -28,7 +28,7 @@ Requirements for initial release. Each maps to roadmap phases.
 
 - [x] **MSG-01**: Client wrapper (`whatsapp_client.py`) supports `send_text` with automatic Brazilian phone number sanitization (`55 + DDD + number`).
 - [x] **MSG-02**: Client wrapper supports `send_bulk` with randomized anti-ban jitter delays (5–15s).
-- [x] **HOOK-01**: Local webhook server (`webhook_server.py`) on `127.0.0.1:8090` logs incoming messages and delivery statuses.
+- [x] **HOOK-01**: Local webhook server (`webhook_server.py`) on `127.0.0.1:28090` logs incoming messages and delivery statuses.
 
 ## v2 Requirements
 

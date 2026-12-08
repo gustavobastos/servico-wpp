@@ -9,18 +9,30 @@ import argparse
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DOTENV_PATH = PROJECT_ROOT / ".env"
 QR_PNG_PATH = PROJECT_ROOT / "qr.png"
 EVOLUTION_DIR = PROJECT_ROOT / "evolution-api"
+DEFAULT_LOG_FILES = [
+    PROJECT_ROOT / "logs" / "api-out.log",
+    PROJECT_ROOT / "logs" / "api-error.log",
+]
+
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
+PM2_TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})):\s*(.*)$")
+EVOLUTION_LOG_RE = re.compile(
+    r"\[Evolution API\]\s*(?:\[(?P<inst>[^\]]+)\])?.*?\b(?P<level>INFO|WARN|ERROR|DEBUG|LOG)\b\s*\[(?P<svc>[^\]]+)\]\s*(?:\[[^\]]+\]\s*)?(?P<msg>.+)$"
+)
 
 
 def parse_dotenv(path):
@@ -119,6 +131,168 @@ def save_qr_png(qr_base64_or_data_uri):
         return False
 
 
+def now_hms():
+    """Return current local time as HH:MM:SS."""
+    return datetime.now().strftime("%H:%M:%S")
+
+
+class LogTailer:
+    """Non-blocking tailer for Evolution API PM2 log files."""
+
+    def __init__(self, paths=None):
+        self.paths = [Path(p) for p in (paths or DEFAULT_LOG_FILES)]
+        self.offsets = {}
+        self.buffers = {}
+
+    def seek_to_end(self):
+        """Position offsets at the current end of each existing log file."""
+        for path in self.paths:
+            if path.exists():
+                try:
+                    self.offsets[path] = path.stat().st_size
+                except OSError:
+                    self.offsets[path] = 0
+            else:
+                self.offsets[path] = 0
+            self.buffers[path] = ""
+
+    def read_new_lines(self):
+        """Read any newly appended complete lines from tracked log files."""
+        lines = []
+        for path in self.paths:
+            if not path.exists():
+                continue
+            try:
+                size = path.stat().st_size
+                offset = self.offsets.get(path, 0)
+                if size < offset:
+                    offset = 0
+                    self.buffers[path] = ""
+                if size == offset:
+                    continue
+                with open(path, "r", encoding="utf-8", errors="replace") as f:
+                    f.seek(offset)
+                    chunk = f.read()
+                    self.offsets[path] = f.tell()
+            except OSError:
+                continue
+
+            if not chunk:
+                continue
+            combined = self.buffers.get(path, "") + chunk
+            parts = combined.splitlines(keepends=True)
+            complete = []
+            remainder = ""
+            for part in parts:
+                if part.endswith(("\n", "\r")):
+                    complete.append(part.rstrip("\r\n"))
+                else:
+                    remainder = part
+            self.buffers[path] = remainder
+            for line in complete:
+                if line.strip():
+                    lines.append((path.name, line))
+        return lines
+
+
+def parse_api_log_line(source_name, raw_line, instance, raw=False):
+    """Parse and format an Evolution API log line for terminal display.
+
+    Returns a tuple (formatted_message, diagnostic_key) or None if filtered out.
+    """
+    clean = ANSI_ESCAPE_RE.sub("", raw_line).strip()
+    if not clean:
+        return None
+
+    ts = now_hms()
+    payload = clean
+    m_ts = PM2_TS_RE.match(clean)
+    if m_ts:
+        ts = m_ts.group(2)
+        payload = m_ts.group(3).strip()
+
+    if raw:
+        return f"[{ts}] [{source_name}] {payload}", None
+
+    # JSON pino logs (Baileys / socket errors)
+    if payload.startswith("{"):
+        try:
+            obj = json.loads(payload)
+        except json.JSONDecodeError:
+            return f"[{ts}] [API] {payload}", None
+        level_num = obj.get("level", 30)
+        level_tag = "API ERROR" if level_num >= 50 else ("API WARN" if level_num >= 40 else "API")
+        msg = obj.get("msg") or obj.get("message") or "event"
+        err = obj.get("err")
+        diag_key = None
+        if isinstance(err, dict):
+            err_msg = err.get("message", "")
+            status_code = None
+            output = err.get("output")
+            if isinstance(output, dict):
+                status_code = output.get("statusCode")
+            details = []
+            if status_code is not None:
+                details.append(f"HTTP {status_code}")
+                diag_key = str(status_code)
+            if err_msg:
+                details.append(err_msg)
+            suffix = f" ({': '.join(details)})" if details else ""
+            return f"[{ts}] [{level_tag}] {msg}{suffix}", diag_key
+        return f"[{ts}] [{level_tag}] {msg}", None
+
+    # Standard Evolution API formatted logs
+    m_evo = EVOLUTION_LOG_RE.match(payload)
+    if m_evo:
+        log_inst = m_evo.group("inst")
+        level = m_evo.group("level")
+        svc = m_evo.group("svc")
+        msg = m_evo.group("msg").strip()
+        if log_inst and log_inst != instance and level not in ("ERROR", "WARN"):
+            return None
+        # Skip noisy repetitive startup lines unless they carry useful info
+        if svc == "ChannelStartupService" and msg.startswith(("Browser:", "Group Ignore:")):
+            return None
+        diag_key = None
+        for code in ("401", "428", "515"):
+            if code in msg:
+                diag_key = code
+                break
+        return f"[{ts}] [{svc}/{level}] {msg}", diag_key
+
+    # Error log stream
+    if "error" in source_name:
+        return f"[{ts}] [STDERR] {payload}", None
+
+    # Fallback: show lines mentioning the instance or connection/QR keywords
+    lowered = payload.lower()
+    if instance.lower() in lowered or any(
+        kw in lowered for kw in ("qr", "connect", "socket", "baileys", "error", "close", "open")
+    ):
+        return f"[{ts}] [LOG] {payload}", None
+
+    return None
+
+
+def get_diagnostic_hint(diag_key):
+    """Return an actionable Portuguese hint for known WhatsApp/Baileys status codes."""
+    hints = {
+        "428": (
+            "Dica: erro 428 (Connection Closed) indica falha no handshake com o WhatsApp Web "
+            "(verifique rede/firewall/relógio do sistema ou versão do Baileys)."
+        ),
+        "401": (
+            "Dica: erro 401 (Unauthorized) indica sessão invalidada no aparelho; "
+            "remova a instância e pareie novamente."
+        ),
+        "515": (
+            "Dica: erro 515 (restart required) costuma ocorrer logo após ler o QR Code; "
+            "aguarde a reconexão automática da Evolution API."
+        ),
+    }
+    return hints.get(diag_key)
+
+
 def extract_qr_data(res_data):
     """Extract code string and base64 representation from API response."""
     code = None
@@ -145,8 +319,8 @@ def main():
     )
     parser.add_argument(
         "--host",
-        default="127.0.0.1:8080",
-        help="Host:port of Evolution API (default: 127.0.0.1:8080)",
+        default=None,
+        help="Host:port of Evolution API (default: 127.0.0.1:28080 or from .env)",
     )
     parser.add_argument(
         "--timeout",
@@ -165,6 +339,16 @@ def main():
         action="store_true",
         help="Non-blocking test mode: create instance/export QR without waiting for mobile scan",
     )
+    parser.add_argument(
+        "--no-logs",
+        action="store_true",
+        help="Disable real-time Evolution API connection log tailing in terminal",
+    )
+    parser.add_argument(
+        "--raw-logs",
+        action="store_true",
+        help="Show raw unparsed log lines from logs/api-out.log and logs/api-error.log",
+    )
 
     args = parser.parse_args()
 
@@ -176,7 +360,12 @@ def main():
         )
         sys.exit(1)
 
-    base_url = f"http://{args.host}"
+    host = args.host
+    if not host:
+        port = env_vars.get("SERVER_PORT", "28080")
+        host = f"127.0.0.1:{port}"
+
+    base_url = f"http://{host}"
 
     # Step 1: Health check
     code, res = api_request(f"{base_url}/")
@@ -198,6 +387,45 @@ def main():
     if current_state == "open":
         print(f"Instance '{args.instance}' is already authenticated and OPEN.")
         sys.exit(0)
+
+    tailer = None if args.no_logs else LogTailer()
+    if tailer is not None:
+        tailer.seek_to_end()
+
+    log_state = {
+        "last_body": None,
+        "repeat_count": 0,
+        "shown_hints": set(),
+    }
+
+    def flush_logs():
+        if tailer is None:
+            return
+        for source_name, raw_line in tailer.read_new_lines():
+            parsed = parse_api_log_line(
+                source_name, raw_line, args.instance, raw=args.raw_logs
+            )
+            if not parsed:
+                continue
+            formatted, diag_key = parsed
+            # Collapse identical consecutive messages (ignoring leading [HH:MM:SS])
+            body = formatted.split("] ", 1)[1] if "] " in formatted else formatted
+            if body == log_state["last_body"]:
+                log_state["repeat_count"] += 1
+                continue
+            if log_state["repeat_count"] > 0:
+                print(
+                    f"[{now_hms()}] (mensagem anterior repetida {log_state['repeat_count']}x)",
+                    flush=True,
+                )
+                log_state["repeat_count"] = 0
+            log_state["last_body"] = body
+            print(formatted, flush=True)
+            if diag_key and diag_key not in log_state["shown_hints"]:
+                hint = get_diagnostic_hint(diag_key)
+                if hint:
+                    print(f"[{now_hms()}] [DIAG] {hint}", flush=True)
+                    log_state["shown_hints"].add(diag_key)
 
     qr_code_str = None
     qr_b64 = None
@@ -243,12 +471,15 @@ def main():
     if not qr_b64 and not qr_code_str:
         for _ in range(5):
             time.sleep(1)
+            flush_logs()
             code, res = api_request(
                 f"{base_url}/instance/connect/{args.instance}", apikey=apikey
             )
             qr_code_str, qr_b64 = extract_qr_data(res)
             if qr_b64 or qr_code_str:
                 break
+
+    flush_logs()
 
     # Save and render QR
     if qr_b64:
@@ -261,28 +492,54 @@ def main():
         print("Note: No QR code returned yet (instance may already be connecting or open).")
 
     if args.check_only:
+        flush_logs()
         print("Check-only mode requested. Instance validated successfully.")
         sys.exit(0)
 
-    # Polling loop
+    # Polling loop with real-time log monitoring
     print(f"Waiting for WhatsApp mobile pairing (timeout: {args.timeout}s)...")
+    if tailer is not None:
+        print(f"[{now_hms()}] [LOG] Acompanhando logs da Evolution API em tempo real (Ctrl+C para sair)...")
     start_time = time.time()
-    while time.time() - start_time < args.timeout:
-        time.sleep(args.interval)
-        code, res = api_request(state_url, apikey=apikey)
-        if code == 200 and isinstance(res, dict):
-            state = res.get("instance", {}).get("state")
-            if state == "open":
-                print(f"\nSUCCESS: Instance '{args.instance}' is now connected and OPEN!")
-                if QR_PNG_PATH.exists():
-                    try:
-                        QR_PNG_PATH.unlink()
-                    except Exception:
-                        pass
-                sys.exit(0)
-            elif state:
-                print(f"State: {state}...", end="\r", flush=True)
+    last_poll = 0.0
+    last_state = current_state
+    try:
+        while time.time() - start_time < args.timeout:
+            flush_logs()
+            now = time.time()
+            if now - last_poll >= args.interval:
+                last_poll = now
+                code, res = api_request(state_url, apikey=apikey)
+                if code == 200 and isinstance(res, dict):
+                    state = res.get("instance", {}).get("state")
+                    if state and state != last_state:
+                        prev = last_state or "unknown"
+                        print(f"[{now_hms()}] [STATE] {prev} -> {state}", flush=True)
+                        last_state = state
+                    if state == "open":
+                        flush_logs()
+                        print(f"\nSUCCESS: Instance '{args.instance}' is now connected and OPEN!")
+                        if QR_PNG_PATH.exists():
+                            try:
+                                QR_PNG_PATH.unlink()
+                            except Exception:
+                                pass
+                        sys.exit(0)
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        if log_state["repeat_count"] > 0:
+            print(
+                f"\n[{now_hms()}] (mensagem anterior repetida {log_state['repeat_count']}x)",
+                flush=True,
+            )
+        print(f"\n[{now_hms()}] Pareamento interrompido pelo usuário.")
+        sys.exit(130)
 
+    if log_state["repeat_count"] > 0:
+        print(
+            f"[{now_hms()}] (mensagem anterior repetida {log_state['repeat_count']}x)",
+            flush=True,
+        )
     print(
         f"\nTIMEOUT: Did not receive open connection state within {args.timeout}s.",
         file=sys.stderr,

@@ -62,7 +62,7 @@ class TestWhatsAppClientSend(unittest.TestCase):
 
     def setUp(self):
         self.client = WhatsAppClient(
-            base_url="http://127.0.0.1:8080",
+            base_url="http://127.0.0.1:28080",
             api_key="test-api-key-12345",
             instance="pessoal",
         )
@@ -83,7 +83,7 @@ class TestWhatsAppClientSend(unittest.TestCase):
         self.assertEqual(res["key"]["id"], "MSG_ID_123")
         mock_post.assert_called_once()
         args, kwargs = mock_post.call_args
-        self.assertEqual(args[0], "http://127.0.0.1:8080/message/sendText/pessoal")
+        self.assertEqual(args[0], "http://127.0.0.1:28080/message/sendText/pessoal")
         self.assertEqual(
             kwargs["json"],
             {
@@ -113,7 +113,7 @@ class TestBulkSendJitter(unittest.TestCase):
 
     def setUp(self):
         self.client = WhatsAppClient(
-            base_url="http://127.0.0.1:8080",
+            base_url="http://127.0.0.1:28080",
             api_key="test-key",
             instance="pessoal",
         )

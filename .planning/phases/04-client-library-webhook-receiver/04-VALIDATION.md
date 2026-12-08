@@ -41,7 +41,7 @@ created: 2026-11-22
 | 04-01-01 | 01 | 1 | MSG-01 | T-04-01 | Sanitizes Brazilian numbers to 55+DDD+number | unit | `python3 -m unittest tests/test_client.py -k TestPhoneSanitization` | ❌ W0 | ⬜ pending |
 | 04-01-02 | 01 | 1 | MSG-01 | T-04-02 | Client connects to Evolution API with API key | unit | `python3 -m unittest tests/test_client.py -k TestWhatsAppClientSend` | ❌ W0 | ⬜ pending |
 | 04-01-03 | 01 | 1 | MSG-02 | T-04-03 | Bulk send enforces 5-15s randomized delays | unit | `python3 -m unittest tests/test_client.py -k TestBulkSendJitter` | ❌ W0 | ⬜ pending |
-| 04-02-01 | 02 | 2 | HOOK-01 | T-04-04 | Webhook server binds strictly to 127.0.0.1:8090 | integration | `python3 -m unittest tests/test_webhook.py -k TestWebhookServer` | ❌ W0 | ⬜ pending |
+| 04-02-01 | 02 | 2 | HOOK-01 | T-04-04 | Webhook server binds strictly to 127.0.0.1:28090 | integration | `python3 -m unittest tests/test_webhook.py -k TestWebhookServer` | ❌ W0 | ⬜ pending |
 | 04-02-02 | 02 | 2 | HOOK-01 | T-04-05 | Webhook server logs incoming messages & delivery events | integration | `python3 -m unittest tests/test_webhook.py -k TestWebhookEventLogging` | ❌ W0 | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*

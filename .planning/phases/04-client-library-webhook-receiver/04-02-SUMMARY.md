@@ -9,7 +9,7 @@ requires:
     plan: 01
     provides: WhatsAppClient base class and requests session handling
 provides:
-  - Local ThreadingHTTPServer daemon on 127.0.0.1:8090 for incoming WhatsApp events
+  - Local ThreadingHTTPServer daemon on 127.0.0.1:28090 for incoming WhatsApp events
   - Structured file logging to logs/webhook.log and console
   - GET /health health-check endpoint
   - POST /webhook ingestion with 10MB payload cap
@@ -45,7 +45,7 @@ completed: 2026-11-22
 
 # Phase 04 Plan 02 Summary: Webhook Receiver Server & Gateway Integration
 
-**Local daemon webhook receiver on 127.0.0.1:8090 using Python's built-in ThreadingHTTPServer to capture, parse, and log incoming WhatsApp messages and delivery events, paired with WhatsAppClient webhook configuration methods.**
+**Local daemon webhook receiver on 127.0.0.1:28090 using Python's built-in ThreadingHTTPServer to capture, parse, and log incoming WhatsApp messages and delivery events, paired with WhatsAppClient webhook configuration methods.**
 
 ## Performance
 

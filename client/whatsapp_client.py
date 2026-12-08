@@ -106,11 +106,20 @@ class WhatsAppClient:
 
     def __init__(
         self,
-        base_url: str = "http://127.0.0.1:8080",
+        base_url: Optional[str] = None,
         api_key: Optional[str] = None,
         instance: str = "pessoal",
         timeout: int = 15,
     ):
+        if not base_url:
+            env = load_dotenv()
+            server_url = env.get("SERVER_URL") or os.environ.get("SERVER_URL")
+            if server_url:
+                base_url = server_url
+            else:
+                port = env.get("SERVER_PORT") or os.environ.get("SERVER_PORT") or "28080"
+                base_url = f"http://127.0.0.1:{port}"
+
         self.base_url = base_url.rstrip("/")
         self.instance = instance
         self.timeout = timeout
@@ -252,7 +261,7 @@ class WhatsAppClient:
 
     def set_webhook(
         self,
-        webhook_url: str = "http://127.0.0.1:8090/webhook",
+        webhook_url: str = "http://127.0.0.1:28090/webhook",
         enabled: bool = True,
         events: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
@@ -346,8 +355,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--base-url",
-        default="http://127.0.0.1:8080",
-        help="Evolution API base URL (default: http://127.0.0.1:8080)",
+        default="http://127.0.0.1:28080",
+        help="Evolution API base URL (default: http://127.0.0.1:28080)",
     )
     parser.add_argument(
         "--min-delay",

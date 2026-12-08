@@ -1,0 +1,74 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
+
+import pair  # noqa: E402
+
+
+class TestPairLogMonitor(unittest.TestCase):
+    def test_parse_pino_json_error_with_428(self):
+        line = (
+            '2026-12-05T11:26:18: {"level":50,"time":1796480778462,'
+            '"err":{"type":"Error","message":"Connection Closed",'
+            '"output":{"statusCode":428,"payload":{"statusCode":428,"error":"Precondition Required","message":"Connection Closed"}}},'
+            '"msg":"error in validating connection"}'
+        )
+        parsed = pair.parse_api_log_line("api-out.log", line, "pessoal")
+        self.assertIsNotNone(parsed)
+        formatted, diag_key = parsed
+        self.assertEqual(formatted, "[11:26:18] [API ERROR] error in validating connection (HTTP 428: Connection Closed)")
+        self.assertEqual(diag_key, "428")
+        self.assertIn("428", pair.get_diagnostic_hint(diag_key))
+
+    def test_parse_evolution_log_filters_other_instance_info(self):
+        other_line = "2026-12-05T11:26:18: [Evolution API]  [outra]  v2.3.7  16409   -  Sat Dec 05 2026 11:26:18     INFO   [ChannelStartupService]  [string]  Baileys version: 2.3000.1057547456"
+        self.assertIsNone(pair.parse_api_log_line("api-out.log", other_line, "pessoal"))
+
+        own_line = "2026-12-05T11:26:18: [Evolution API]  [pessoal]  v2.3.7  16409   -  Sat Dec 05 2026 11:26:18     INFO   [ChannelStartupService]  [string]  Baileys version: 2.3000.1057547456"
+        parsed = pair.parse_api_log_line("api-out.log", own_line, "pessoal")
+        self.assertEqual(
+            parsed,
+            ("[11:26:18] [ChannelStartupService/INFO] Baileys version: 2.3000.1057547456", None),
+        )
+
+    def test_parse_skips_noisy_startup_lines(self):
+        noisy = "2026-12-05T11:26:18: [Evolution API]  [pessoal]  v2.3.7  16409   -  Sat Dec 05 2026 11:26:18     INFO   [ChannelStartupService]  [string]  Browser: Evolution API,Chrome"
+        self.assertIsNone(pair.parse_api_log_line("api-out.log", noisy, "pessoal"))
+
+    def test_raw_mode_preserves_payload(self):
+        line = "2026-12-05T11:26:18: \x1b[32mhello world\x1b[0m"
+        parsed = pair.parse_api_log_line("api-out.log", line, "pessoal", raw=True)
+        self.assertEqual(parsed, ("[11:26:18] [api-out.log] hello world", None))
+
+    def test_log_tailer_reads_appended_lines_and_handles_truncation(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = Path(tmpdir) / "api-out.log"
+            log_path.write_text("old line\n", encoding="utf-8")
+
+            tailer = pair.LogTailer([log_path])
+            tailer.seek_to_end()
+            self.assertEqual(tailer.read_new_lines(), [])
+
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("partial ")
+            self.assertEqual(tailer.read_new_lines(), [])
+
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("line\nsecond line\n")
+            new_lines = tailer.read_new_lines()
+            self.assertEqual(
+                new_lines,
+                [("api-out.log", "partial line"), ("api-out.log", "second line")],
+            )
+
+            # Truncation / rotation resets offset
+            log_path.write_text("rotated\n", encoding="utf-8")
+            self.assertEqual(tailer.read_new_lines(), [("api-out.log", "rotated")])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -77,7 +77,7 @@ Plans:
 
 1. `whatsapp_client.py` successfully sends individual text messages with automatic phone number formatting.
 2. Bulk sending supported with randomized jitter delays (5–15 seconds) between messages.
-3. Webhook listener (`webhook_server.py`) running on `127.0.0.1:8090` receives, parses, and logs incoming messages and delivery events.
+3. Webhook listener (`webhook_server.py`) running on `127.0.0.1:28090` receives, parses, and logs incoming messages and delivery events.
 
 **Plans**: TBD
 

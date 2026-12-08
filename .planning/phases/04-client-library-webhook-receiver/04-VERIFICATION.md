@@ -20,7 +20,7 @@ score: 7/7 must-haves verified
 | 1 | WhatsAppClient automatically sanitizes Brazilian phone numbers to 55+DDD+number format, stripping symbols and validating DDD | ✓ VERIFIED | `sanitize_brazilian_number` tested against standard 10/11-digit numbers, 12/13-digit DDI numbers, and invalid formats; 100% test coverage |
 | 2 | WhatsAppClient provides send_text method that POSTs to /message/sendText/:instanceName with apikey auth | ✓ VERIFIED | `send_text` properly structures endpoint URL, json body, and session apikey header |
 | 3 | WhatsAppClient provides send_bulk method that iterates through recipients with 5 to 15 seconds randomized jitter delay between sends | ✓ VERIFIED | `send_bulk` tested with mock delay callback; delays verified within [5.0, 15.0]s interval between dispatches only |
-| 4 | Local webhook server binds strictly to 127.0.0.1:8090 using standard library ThreadingHTTPServer | ✓ VERIFIED | `client/webhook_server.py` implements loopback binding checks and ThreadingHTTPServer |
+| 4 | Local webhook server binds strictly to 127.0.0.1:28090 using standard library ThreadingHTTPServer | ✓ VERIFIED | `client/webhook_server.py` implements loopback binding checks and ThreadingHTTPServer |
 | 5 | Webhook server handles POST /webhook and logs incoming messages and delivery events to stdout and logs/webhook.log | ✓ VERIFIED | Integration test dispatches `messages.upsert`, `messages.update`, `connection.update`; verified in `logs/webhook.log` |
 | 6 | Webhook server provides GET /health endpoint returning 200 OK | ✓ VERIFIED | Verified via live server in background thread returning `{"status": "healthy", "service": "webhook_server"}` |
 | 7 | WhatsAppClient provides set_webhook and get_webhook methods for Evolution API integration | ✓ VERIFIED | Tested `/webhook/set/:instance` and `/webhook/find/:instance` payloads and parameters |
@@ -56,7 +56,7 @@ score: 7/7 must-haves verified
 |-------------|--------|----------------|
 | MSG-01: Client wrapper supports `send_text` with automatic Brazilian phone number sanitization (`55 + DDD + number`) | ✓ SATISFIED | Implemented in `client/whatsapp_client.py` and thoroughly verified in `tests/test_client.py` |
 | MSG-02: Client wrapper supports `send_bulk` with randomized anti-ban jitter delays (5–15s) | ✓ SATISFIED | Implemented with configurable bounds, sequential iteration, and per-message jitter pauses |
-| HOOK-01: Local webhook server on `127.0.0.1:8090` logs incoming messages and delivery statuses | ✓ SATISFIED | Implemented in `client/webhook_server.py`, writing to console and `logs/webhook.log` |
+| HOOK-01: Local webhook server on `127.0.0.1:28090` logs incoming messages and delivery statuses | ✓ SATISFIED | Implemented in `client/webhook_server.py`, writing to console and `logs/webhook.log` |
 
 **Coverage:** 3/3 requirements satisfied
 

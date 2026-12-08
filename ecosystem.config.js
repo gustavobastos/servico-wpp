@@ -49,11 +49,46 @@ module.exports = {
         ...process.env,
         ...envVars,
         SERVER_HOST: '127.0.0.1',
-        SERVER_PORT: '8080',
+        SERVER_PORT: envVars.SERVER_PORT || '28080',
+        SERVER_URL: envVars.SERVER_URL || `http://127.0.0.1:${envVars.SERVER_PORT || '28080'}`,
         NODE_ENV: 'production'
       },
       error_file: '../logs/api-error.log',
       out_file: '../logs/api-out.log',
+      time: true
+    },
+    {
+      name: 'whatsapp-consumer',
+      script: 'python3',
+      args: './client/rabbitmq_consumer.py',
+      cwd: __dirname,
+      autorestart: true,
+      restart_delay: 3000,
+      max_restarts: 10,
+      env: {
+        ...process.env,
+        ...envVars,
+        PYTHONUNBUFFERED: '1'
+      },
+      error_file: './logs/consumer-error.log',
+      out_file: './logs/consumer-out.log',
+      time: true
+    },
+    {
+      name: 'whatsapp-webhook',
+      script: 'python3',
+      args: './client/webhook_server.py',
+      cwd: __dirname,
+      autorestart: true,
+      restart_delay: 3000,
+      max_restarts: 10,
+      env: {
+        ...process.env,
+        ...envVars,
+        PYTHONUNBUFFERED: '1'
+      },
+      error_file: './logs/webhook-error.log',
+      out_file: './logs/webhook-out.log',
       time: true
     }
   ]

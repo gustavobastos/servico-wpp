@@ -143,5 +143,125 @@ class TestSendQrEmail(unittest.TestCase):
         self.assertFalse(ok)
 
 
+class TestAutoConfigureWebhook(unittest.TestCase):
+    def test_resolve_webhook_url_defaults_env_and_override(self):
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(
+                pair.resolve_webhook_url({}),
+                "http://127.0.0.1:28090/webhook",
+            )
+            self.assertEqual(
+                pair.resolve_webhook_url(
+                    {"WEBHOOK_HOST": "localhost", "WEBHOOK_PORT": "29999"}
+                ),
+                "http://localhost:29999/webhook",
+            )
+            self.assertEqual(
+                pair.resolve_webhook_url(
+                    {"WEBHOOK_PORT": "29999"},
+                    override="http://127.0.0.1:18090/custom",
+                ),
+                "http://127.0.0.1:18090/custom",
+            )
+
+    def test_ensure_webhook_configures_when_missing(self):
+        responses = [
+            (200, None),
+            (201, {"enabled": True, "url": "http://127.0.0.1:28090/webhook"}),
+        ]
+        with patch("pair.api_request", side_effect=responses) as mock_req:
+            ok = pair.ensure_webhook(
+                "http://127.0.0.1:28080",
+                "pessoal",
+                "secret-key",
+                "http://127.0.0.1:28090/webhook",
+            )
+
+        self.assertTrue(ok)
+        self.assertEqual(mock_req.call_count, 2)
+        self.assertEqual(
+            mock_req.call_args_list[0].args[0],
+            "http://127.0.0.1:28080/webhook/find/pessoal",
+        )
+        set_call = mock_req.call_args_list[1]
+        self.assertEqual(
+            set_call.args[0],
+            "http://127.0.0.1:28080/webhook/set/pessoal",
+        )
+        self.assertEqual(set_call.kwargs["method"], "POST")
+        self.assertEqual(set_call.kwargs["apikey"], "secret-key")
+        self.assertEqual(
+            set_call.kwargs["data"],
+            {
+                "webhook": {
+                    "enabled": True,
+                    "url": "http://127.0.0.1:28090/webhook",
+                    "byEvents": False,
+                    "base64": False,
+                    "events": list(pair.DEFAULT_WEBHOOK_EVENTS),
+                }
+            },
+        )
+
+    def test_ensure_webhook_skips_when_already_configured(self):
+        existing = {
+            "enabled": True,
+            "url": "http://127.0.0.1:28090/webhook",
+            "webhookByEvents": False,
+            "events": list(pair.DEFAULT_WEBHOOK_EVENTS),
+        }
+        with patch("pair.api_request", return_value=(200, existing)) as mock_req:
+            ok = pair.ensure_webhook(
+                "http://127.0.0.1:28080",
+                "pessoal",
+                "secret-key",
+                "http://127.0.0.1:28090/webhook",
+            )
+
+        self.assertTrue(ok)
+        mock_req.assert_called_once_with(
+            "http://127.0.0.1:28080/webhook/find/pessoal",
+            apikey="secret-key",
+        )
+
+    def test_ensure_webhook_reconfigures_when_disabled_or_missing_events(self):
+        existing = {
+            "enabled": False,
+            "url": "http://127.0.0.1:28090/webhook",
+            "webhookByEvents": False,
+            "events": ["MESSAGES_UPSERT"],
+        }
+        responses = [
+            (200, existing),
+            (200, {"enabled": True}),
+        ]
+        with patch("pair.api_request", side_effect=responses) as mock_req:
+            ok = pair.ensure_webhook(
+                "http://127.0.0.1:28080",
+                "pessoal",
+                "secret-key",
+                "http://127.0.0.1:28090/webhook",
+            )
+
+        self.assertTrue(ok)
+        self.assertEqual(mock_req.call_count, 2)
+        self.assertEqual(mock_req.call_args_list[1].kwargs["method"], "POST")
+
+    def test_ensure_webhook_returns_false_on_api_error(self):
+        responses = [
+            (200, None),
+            (500, {"error": "Internal Server Error"}),
+        ]
+        with patch("pair.api_request", side_effect=responses):
+            ok = pair.ensure_webhook(
+                "http://127.0.0.1:28080",
+                "pessoal",
+                "secret-key",
+                "http://127.0.0.1:28090/webhook",
+            )
+
+        self.assertFalse(ok)
+
+
 if __name__ == "__main__":
     unittest.main()

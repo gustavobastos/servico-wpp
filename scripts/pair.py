@@ -31,6 +31,12 @@ DEFAULT_LOG_FILES = [
     PROJECT_ROOT / "logs" / "api-out.log",
     PROJECT_ROOT / "logs" / "api-error.log",
 ]
+DEFAULT_WEBHOOK_EVENTS = (
+    "MESSAGES_UPSERT",
+    "SEND_MESSAGE",
+    "CONNECTION_UPDATE",
+    "MESSAGES_UPDATE",
+)
 
 ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*m")
 PM2_TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})):\s*(.*)$")
@@ -89,6 +95,68 @@ def api_request(url, method="GET", data=None, apikey=None, timeout=15):
             return e.code, {"error": err_body}
     except Exception as e:
         return 0, {"error": str(e)}
+
+
+def resolve_webhook_url(env_vars, override=None):
+    """Resolve the local Evolution API webhook destination URL."""
+    if override:
+        return override.strip()
+    webhook_host = (
+        os.environ.get("WEBHOOK_HOST")
+        or env_vars.get("WEBHOOK_HOST")
+        or "127.0.0.1"
+    ).strip()
+    webhook_port = (
+        os.environ.get("WEBHOOK_PORT")
+        or env_vars.get("WEBHOOK_PORT")
+        or "28090"
+    ).strip()
+    return f"http://{webhook_host}:{webhook_port}/webhook"
+
+
+def ensure_webhook(
+    base_url,
+    instance,
+    apikey,
+    webhook_url,
+    events=None,
+):
+    """Ensure the Evolution API instance has the local webhook configured and enabled."""
+    desired_events = list(events or DEFAULT_WEBHOOK_EVENTS)
+
+    find_url = f"{base_url}/webhook/find/{instance}"
+    code, existing = api_request(find_url, apikey=apikey)
+    if code == 200 and isinstance(existing, dict):
+        existing_events = existing.get("events") or []
+        if (
+            existing.get("enabled") is True
+            and existing.get("url") == webhook_url
+            and existing.get("webhookByEvents") is False
+            and set(desired_events).issubset(set(existing_events))
+        ):
+            print(f"Webhook already configured for '{instance}' -> {webhook_url}")
+            return True
+
+    set_url = f"{base_url}/webhook/set/{instance}"
+    payload = {
+        "webhook": {
+            "enabled": True,
+            "url": webhook_url,
+            "byEvents": False,
+            "base64": False,
+            "events": desired_events,
+        }
+    }
+    code, res = api_request(set_url, method="POST", data=payload, apikey=apikey)
+    if code in (200, 201):
+        print(f"Webhook configured for '{instance}' -> {webhook_url}")
+        return True
+
+    print(
+        f"WARNING: Failed to configure webhook for '{instance}' (HTTP {code}): {res}",
+        file=sys.stderr,
+    )
+    return False
 
 
 def render_ascii_qr(qr_string):
@@ -456,6 +524,16 @@ def main():
         action="store_true",
         help="Do not send the generated QR code via email",
     )
+    parser.add_argument(
+        "--webhook-url",
+        default=None,
+        help="Webhook URL to configure on the instance (default: http://<WEBHOOK_HOST>:<WEBHOOK_PORT>/webhook)",
+    )
+    parser.add_argument(
+        "--no-webhook",
+        action="store_true",
+        help="Skip automatic webhook configuration on the Evolution API instance",
+    )
 
     args = parser.parse_args()
 
@@ -473,6 +551,7 @@ def main():
         host = f"127.0.0.1:{port}"
 
     base_url = f"http://{host}"
+    webhook_url = resolve_webhook_url(env_vars, override=args.webhook_url)
 
     # Step 1: Health check
     code, res = api_request(f"{base_url}/")
@@ -493,6 +572,8 @@ def main():
 
     if current_state == "open":
         print(f"Instance '{args.instance}' is already authenticated and OPEN.")
+        if not args.no_webhook:
+            ensure_webhook(base_url, args.instance, apikey, webhook_url)
         sys.exit(0)
 
     tailer = None if args.no_logs else LogTailer()
@@ -573,6 +654,9 @@ def main():
             f"{base_url}/instance/connect/{args.instance}", apikey=apikey
         )
         qr_code_str, qr_b64 = extract_qr_data(res)
+
+    if not args.no_webhook:
+        ensure_webhook(base_url, args.instance, apikey, webhook_url)
 
     # If QR data wasn't in the initial response, give it up to 5 seconds to generate
     if not qr_b64 and not qr_code_str:

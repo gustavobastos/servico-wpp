@@ -56,8 +56,42 @@ servico-wpp/
 ### Pré-requisitos
 
 - **Node.js**: v20+ LTS
-- **Python**: 3.10+ (com pacote `requests`)
+- **Python**: 3.10+ (com pacotes de `requirements.txt`)
 - **PM2**: `npm install -g pm2` (recomendado para gerenciar os serviços em segundo plano)
+
+---
+
+### Instalação (Nova Máquina / Primeiro Setup)
+
+1. **Clonar o repositório e a Evolution API (`v2.3.7`):**
+```bash
+git clone <URL_DO_REPOSITORIO>
+cd servico-wpp
+
+# Caso a pasta evolution-api esteja vazia (sem .gitmodules), clone a tag 2.3.7:
+git clone --branch 2.3.7 --depth 1 https://github.com/EvolutionAPI/evolution-api.git evolution-api
+```
+*(Se já houver um `.env` dentro de `evolution-api/`, mova-o para `/tmp/evolution-api.env` antes do clone e restaure-o em seguida.)*
+
+2. **Instalar dependências da raiz (Node.js e Python):**
+```bash
+npm install
+pip install -r requirements.txt
+# Em distribuições com PEP 668 (ex.: Ubuntu 24.04+), use:
+# python3 -m pip install --break-system-packages -r requirements.txt
+```
+
+3. **Configurar as variáveis de ambiente:**
+Garanta que os arquivos `.env` (raiz) e `evolution-api/.env` estejam preenchidos (usando `evolution-api/.env.example` como referência ou copiando de uma instância configurada) com permissão restrita (`chmod 600 .env evolution-api/.env`).
+
+4. **Instalar dependências, gerar o Prisma e compilar a Evolution API (`dist/main.js`):**
+```bash
+cd evolution-api
+npm install
+npm run db:generate
+npm run build
+cd ..
+```
 
 ---
 

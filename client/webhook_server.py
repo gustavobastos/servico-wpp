@@ -33,8 +33,8 @@ LOGS_DIR = PROJECT_ROOT / "logs"
 LOG_FILE = LOGS_DIR / "webhook.log"
 MAX_PAYLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 
-NUTRIA_PREFIX_RE = re.compile(r"^\s*nutria(?:\s+|$)(.*)$", re.IGNORECASE | re.DOTALL)
-IVO_PREFIX_RE = re.compile(r"^\s*ivo(?:\s+|$)(.*)$", re.IGNORECASE | re.DOTALL)
+NUTRIA_PREFIX_RE = re.compile(r"^\s*nutria(?:[\s,:;\-–—!]+|$)(.*)$", re.IGNORECASE | re.DOTALL)
+IVO_PREFIX_RE = re.compile(r"^\s*ivo(?:[\s,:;\-–—!]+|$)(.*)$", re.IGNORECASE | re.DOTALL)
 
 logger = logging.getLogger("webhook_receiver")
 
@@ -78,10 +78,15 @@ class NutriaRouterConfig:
     message_ttl: Optional[int] = None
     heartbeat: int = 60
     allowed_numbers: Tuple[str, ...] = ("31993142803",)
+    allowed_lids: Tuple[str, ...] = ()
 
     @staticmethod
     def _parse_allowed_numbers(raw_numbers: str) -> Tuple[str, ...]:
         return tuple(n.strip() for n in raw_numbers.split(",") if n.strip())
+
+    @staticmethod
+    def _parse_allowed_lids(raw_lids: str) -> Tuple[str, ...]:
+        return tuple(re.sub(r"\D", "", lid) for lid in raw_lids.split(",") if re.sub(r"\D", "", lid))
 
     @classmethod
     def from_env(cls, dotenv_path: Optional[Path] = None) -> "NutriaRouterConfig":
@@ -107,6 +112,7 @@ class NutriaRouterConfig:
             allowed_numbers=cls._parse_allowed_numbers(
                 get_val("NUTRIA_ALLOWED_NUMBERS", "31993142803")
             ),
+            allowed_lids=cls._parse_allowed_lids(get_val("NUTRIA_ALLOWED_LIDS", "")),
         )
 
     @classmethod
@@ -144,6 +150,9 @@ class NutriaRouterConfig:
             message_ttl=message_ttl,
             heartbeat=int(get_val("RABBITMQ_HEARTBEAT", "60")),
             allowed_numbers=cls._parse_allowed_numbers(allowed_raw),
+            allowed_lids=cls._parse_allowed_lids(
+                get_val("IVO_ALLOWED_LIDS", get_val("NUTRIA_ALLOWED_LIDS", ""))
+            ),
         )
 
 
@@ -185,12 +194,30 @@ def extract_jid_digits(jid: Any) -> Optional[str]:
     return digits or None
 
 
+def extract_lid_digits(jid: Any) -> Optional[str]:
+    """Extract digits from a 1:1 WhatsApp LID JID (e.g. '256525612384302@lid')."""
+    if not isinstance(jid, str) or not jid.strip():
+        return None
+    cleaned = jid.strip()
+    if "@" not in cleaned:
+        return None
+    user_part, domain = cleaned.split("@", 1)
+    if domain.lower() != "lid":
+        return None
+    user_part = user_part.split(":", 1)[0]
+    digits = re.sub(r"\D", "", user_part)
+    return digits or None
+
+
 def resolve_registered_number(
-    key: Dict[str, Any], sender: str, allowed_map: Dict[str, str]
+    key: Dict[str, Any],
+    sender: str,
+    allowed_map: Dict[str, str],
+    allowed_lids: Sequence[str] = (),
 ) -> Optional[str]:
     """
     Return the canonical registered number if the conversation JID belongs to
-    a registered number, otherwise None.
+    a registered number (or an authorized 1:1 @lid JID), otherwise None.
     """
     candidates = [key.get("remoteJid"), key.get("remoteJidAlt")]
     if not any(candidates):
@@ -200,6 +227,18 @@ def resolve_registered_number(
         digits = extract_jid_digits(candidate)
         if digits and digits in allowed_map:
             return allowed_map[digits]
+
+    lid_digits = extract_lid_digits(key.get("remoteJid"))
+    if lid_digits:
+        if key.get("fromMe") is True:
+            sender_digits = extract_jid_digits(sender)
+            if sender_digits and sender_digits in allowed_map:
+                return allowed_map[sender_digits]
+        if allowed_lids and lid_digits in set(allowed_lids) and allowed_map:
+            sender_digits = extract_jid_digits(sender)
+            if sender_digits and sender_digits in allowed_map:
+                return allowed_map[sender_digits]
+            return next(iter(allowed_map.values()))
     return None
 
 
@@ -562,7 +601,9 @@ class WebhookHandler(BaseHTTPRequestHandler):
             if not cleaned_text:
                 continue
 
-            registered_number = resolve_registered_number(key, sender, allowed_map)
+            registered_number = resolve_registered_number(
+                key, sender, allowed_map, cfg.allowed_lids
+            )
             if not registered_number:
                 continue
 

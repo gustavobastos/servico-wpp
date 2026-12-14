@@ -248,11 +248,51 @@ class TestNutriaWebhookRouting(unittest.TestCase):
                 {"remoteJid": "5511999999999@s.whatsapp.net"}, "", allowed
             )
         )
+        # Self-sent 1:1 @lid message with registered sender
+        self.assertEqual(
+            resolve_registered_number(
+                {"remoteJid": "256525612384302@lid", "fromMe": True},
+                "553193142803@s.whatsapp.net",
+                allowed,
+            ),
+            "5531993142803",
+        )
+        # Configured allowed_lids match
+        self.assertEqual(
+            resolve_registered_number(
+                {"remoteJid": "256525612384302@lid", "fromMe": False},
+                "",
+                allowed,
+                allowed_lids=("256525612384302",),
+            ),
+            "5531993142803",
+        )
+        # Unknown @lid without fromMe=True -> None
+        self.assertIsNone(
+            resolve_registered_number(
+                {"remoteJid": "999999999999999@lid", "fromMe": False},
+                "553193142803@s.whatsapp.net",
+                allowed,
+            )
+        )
+        # Group JID with fromMe=True must still be ignored
+        self.assertIsNone(
+            resolve_registered_number(
+                {"remoteJid": "5531993142803-12345@g.us", "fromMe": True},
+                "553193142803@s.whatsapp.net",
+                allowed,
+            )
+        )
 
     def test_strip_nutria_prefix(self):
         self.assertEqual(strip_nutria_prefix("nutria bom dia"), "bom dia")
         self.assertEqual(strip_nutria_prefix("  Nutria   olá\nmundo "), "olá\nmundo")
+        self.assertEqual(strip_nutria_prefix("Nutria, comi uma banana"), "comi uma banana")
+        self.assertEqual(strip_nutria_prefix("Nutria: tomei café"), "tomei café")
+        self.assertEqual(strip_nutria_prefix("Nutria - almoço 500kcal"), "almoço 500kcal")
+        self.assertEqual(strip_nutria_prefix("Nutria! quanto consumi?"), "quanto consumi?")
         self.assertIsNone(strip_nutria_prefix("nutria"))
+        self.assertIsNone(strip_nutria_prefix("nutria,"))
         self.assertIsNone(strip_nutria_prefix("nutria   "))
         self.assertIsNone(strip_nutria_prefix("nutriacao hoje"))
         self.assertIsNone(strip_nutria_prefix("oi nutria"))
@@ -425,7 +465,10 @@ class TestIvoWebhookRouting(unittest.TestCase):
     def test_strip_ivo_prefix(self):
         self.assertEqual(strip_ivo_prefix("ivo saldo"), "saldo")
         self.assertEqual(strip_ivo_prefix("  IVO   aportes do mês\nlinha 2"), "aportes do mês\nlinha 2")
+        self.assertEqual(strip_ivo_prefix("Ivo, qual meu saldo?"), "qual meu saldo?")
+        self.assertEqual(strip_ivo_prefix("Ivo: posição"), "posição")
         self.assertIsNone(strip_ivo_prefix("ivo"))
+        self.assertIsNone(strip_ivo_prefix("ivo:"))
         self.assertIsNone(strip_ivo_prefix("ivo   "))
         self.assertIsNone(strip_ivo_prefix("ivonaldo oi"))
         self.assertIsNone(strip_ivo_prefix("nutria almoço"))

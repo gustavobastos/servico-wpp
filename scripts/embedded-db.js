@@ -8,7 +8,15 @@ const PROJECT_ROOT = path.resolve(__dirname, '..');
 const DATA_DIR = path.join(PROJECT_ROOT, 'data', 'db');
 const PID_FILE = path.join(PROJECT_ROOT, 'data', 'embedded-db.pid');
 const LOG_FILE = path.join(PROJECT_ROOT, 'data', 'embedded-db.log');
-const PORT = 5433;
+function readEnvPort() {
+  if (process.env.DB_PORT) return parseInt(process.env.DB_PORT, 10);
+  try {
+    const m = fs.readFileSync(path.join(PROJECT_ROOT, '.env'), 'utf8').match(/^\s*DB_PORT\s*=\s*(\d+)/m);
+    if (m) return parseInt(m[1], 10);
+  } catch (e) {}
+  return 5433;
+}
+const PORT = readEnvPort();
 const DB_USER = 'postgres';
 const DB_PASS = 'postgres';
 const DB_NAME = 'evolution_db';
@@ -143,7 +151,7 @@ async function stop() {
       console.log('Embedded Postgres is not running.');
       process.exit(0);
     }
-    console.warn('Port 5433 is open but PID file not found.');
+    console.warn(`Port ${PORT} is open but PID file not found.`);
     process.exit(0);
   }
 

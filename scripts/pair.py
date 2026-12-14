@@ -7,9 +7,13 @@ and polls connection status until authenticated.
 
 import argparse
 import base64
+from email.message import EmailMessage
+from email.utils import make_msgid
+import html
 import json
 import os
 import re
+import smtplib
 import subprocess
 import sys
 import time
@@ -128,6 +132,101 @@ def save_qr_png(qr_base64_or_data_uri):
         return True
     except Exception as e:
         print(f"Failed to save {QR_PNG_PATH}: {e}", file=sys.stderr)
+        return False
+
+
+def send_qr_email(
+    env_vars,
+    instance,
+    qr_png_path=QR_PNG_PATH,
+    qr_code_str=None,
+):
+    """Send the pairing QR code image via SMTP email if configured."""
+    email_from = env_vars.get("PAIR_EMAIL_FROM") or os.environ.get("PAIR_EMAIL_FROM")
+    email_to = env_vars.get("PAIR_EMAIL_TO") or os.environ.get("PAIR_EMAIL_TO")
+    app_password = env_vars.get("PAIR_EMAIL_APP_PASSWORD") or os.environ.get(
+        "PAIR_EMAIL_APP_PASSWORD"
+    )
+    if not (email_from and email_to and app_password):
+        return False
+
+    smtp_host = (
+        env_vars.get("PAIR_SMTP_HOST")
+        or os.environ.get("PAIR_SMTP_HOST")
+        or "smtp.gmail.com"
+    )
+    smtp_port_raw = (
+        env_vars.get("PAIR_SMTP_PORT")
+        or os.environ.get("PAIR_SMTP_PORT")
+        or "465"
+    )
+    try:
+        smtp_port = int(smtp_port_raw)
+    except ValueError:
+        smtp_port = 465
+
+    png_bytes = None
+    if qr_png_path is not None:
+        png_path = Path(qr_png_path)
+        if png_path.exists():
+            try:
+                png_bytes = png_path.read_bytes()
+            except OSError as e:
+                print(
+                    f"WARNING: Failed to read {png_path} for email: {e}",
+                    file=sys.stderr,
+                )
+
+    if not png_bytes and not qr_code_str:
+        return False
+
+    msg = EmailMessage()
+    msg["Subject"] = f"[servico-wpp] QR Code WhatsApp - instância '{instance}'"
+    msg["From"] = email_from
+    msg["To"] = email_to
+
+    safe_instance = html.escape(str(instance))
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    plain_lines = [
+        f"QR Code para pareamento da instância '{instance}' ({timestamp}).",
+        "Abra o WhatsApp no celular -> Dispositivos conectados -> Conectar dispositivo e escaneie o QR Code em anexo.",
+    ]
+    if qr_code_str and not png_bytes:
+        plain_lines.append(f"\nQR string: {qr_code_str}")
+    msg.set_content("\n".join(plain_lines))
+
+    if png_bytes:
+        cid = make_msgid(domain="servico-wpp.local")
+        cid_clean = cid[1:-1]
+        html_body = (
+            "<html><body>"
+            f"<p>QR Code para pareamento da instância <strong>{safe_instance}</strong> ({timestamp}).</p>"
+            "<p>Abra o WhatsApp no celular → <em>Dispositivos conectados</em> → <em>Conectar dispositivo</em>:</p>"
+            f'<p><img src="cid:{cid_clean}" alt="WhatsApp QR Code" style="max-width:320px;" /></p>'
+            "</body></html>"
+        )
+        msg.add_alternative(html_body, subtype="html")
+        msg.get_payload()[1].add_related(
+            png_bytes, maintype="image", subtype="png", cid=cid
+        )
+        msg.add_attachment(
+            png_bytes, maintype="image", subtype="png", filename="qr.png"
+        )
+
+    try:
+        if smtp_port == 465:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
+                server.login(email_from, app_password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+                server.starttls()
+                server.login(email_from, app_password)
+                server.send_message(msg)
+        print(f"QR code email sent to {email_to}")
+        return True
+    except Exception as e:
+        print(f"WARNING: Failed to send QR code email: {e}", file=sys.stderr)
         return False
 
 
@@ -349,6 +448,11 @@ def main():
         action="store_true",
         help="Show raw unparsed log lines from logs/api-out.log and logs/api-error.log",
     )
+    parser.add_argument(
+        "--no-email",
+        action="store_true",
+        help="Do not send the generated QR code via email",
+    )
 
     args = parser.parse_args()
 
@@ -490,6 +594,14 @@ def main():
             print(f"QR String: {qr_code_str}")
     elif not qr_b64:
         print("Note: No QR code returned yet (instance may already be connecting or open).")
+
+    if not args.no_email and (qr_b64 or qr_code_str):
+        send_qr_email(
+            env_vars,
+            args.instance,
+            qr_png_path=QR_PNG_PATH,
+            qr_code_str=qr_code_str,
+        )
 
     if args.check_only:
         flush_logs()

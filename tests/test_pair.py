@@ -2,6 +2,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
@@ -68,6 +69,63 @@ class TestPairLogMonitor(unittest.TestCase):
             # Truncation / rotation resets offset
             log_path.write_text("rotated\n", encoding="utf-8")
             self.assertEqual(tailer.read_new_lines(), [("api-out.log", "rotated")])
+
+
+class TestSendQrEmail(unittest.TestCase):
+    def test_skips_when_email_config_missing(self):
+        self.assertFalse(pair.send_qr_email({}, "pessoal", qr_code_str="qr-data"))
+
+    def test_sends_email_with_qr_png_attachment_via_ssl(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            qr_path = Path(tmpdir) / "qr.png"
+            qr_path.write_bytes(b"\x89PNG\r\n\x1a\nfake-png")
+            env_vars = {
+                "PAIR_EMAIL_FROM": "gustavosoad@gmail.com",
+                "PAIR_EMAIL_TO": "gustavosoad@gmail.com",
+                "PAIR_EMAIL_APP_PASSWORD": "app-password-test",
+                "PAIR_SMTP_HOST": "smtp.gmail.com",
+                "PAIR_SMTP_PORT": "465",
+            }
+            mock_server = MagicMock()
+            with patch("pair.smtplib.SMTP_SSL") as mock_smtp_ssl:
+                mock_smtp_ssl.return_value.__enter__.return_value = mock_server
+                ok = pair.send_qr_email(
+                    env_vars,
+                    "pessoal",
+                    qr_png_path=qr_path,
+                    qr_code_str="qr-string-123",
+                )
+
+            self.assertTrue(ok)
+            mock_smtp_ssl.assert_called_once_with("smtp.gmail.com", 465, timeout=15)
+            mock_server.login.assert_called_once_with(
+                "gustavosoad@gmail.com", "app-password-test"
+            )
+            mock_server.send_message.assert_called_once()
+            sent_msg = mock_server.send_message.call_args[0][0]
+            self.assertEqual(sent_msg["From"], "gustavosoad@gmail.com")
+            self.assertEqual(sent_msg["To"], "gustavosoad@gmail.com")
+            self.assertIn("pessoal", sent_msg["Subject"])
+            attachments = [
+                part.get_filename()
+                for part in sent_msg.iter_attachments()
+            ]
+            self.assertIn("qr.png", attachments)
+
+    def test_returns_false_on_smtp_error(self):
+        env_vars = {
+            "PAIR_EMAIL_FROM": "gustavosoad@gmail.com",
+            "PAIR_EMAIL_TO": "gustavosoad@gmail.com",
+            "PAIR_EMAIL_APP_PASSWORD": "bad-password",
+        }
+        with patch("pair.smtplib.SMTP_SSL", side_effect=OSError("network error")):
+            ok = pair.send_qr_email(
+                env_vars,
+                "pessoal",
+                qr_png_path=None,
+                qr_code_str="qr-string-123",
+            )
+        self.assertFalse(ok)
 
 
 if __name__ == "__main__":

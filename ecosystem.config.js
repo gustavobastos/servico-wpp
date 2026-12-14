@@ -23,6 +23,9 @@ function loadDotEnv(filePath) {
 }
 
 const envVars = loadDotEnv(path.join(__dirname, '.env'));
+// Ports are configured in .env (section "PORTS")
+const SERVER_PORT = envVars.SERVER_PORT || '28080';
+const DB_PORT = envVars.DB_PORT || '5433';
 
 module.exports = {
   apps: [
@@ -49,8 +52,10 @@ module.exports = {
         ...process.env,
         ...envVars,
         SERVER_HOST: '127.0.0.1',
-        SERVER_PORT: envVars.SERVER_PORT || '28080',
-        SERVER_URL: envVars.SERVER_URL || `http://127.0.0.1:${envVars.SERVER_PORT || '28080'}`,
+        SERVER_PORT: SERVER_PORT,
+        SERVER_URL: `http://127.0.0.1:${SERVER_PORT}`,
+        CORS_ORIGIN: `http://127.0.0.1:${SERVER_PORT},http://localhost:${SERVER_PORT}`,
+        DATABASE_CONNECTION_URI: `postgresql://postgres:postgres@127.0.0.1:${DB_PORT}/evolution_db`,
         NODE_ENV: 'production'
       },
       error_file: '../logs/api-error.log',
@@ -89,6 +94,23 @@ module.exports = {
       },
       error_file: './logs/webhook-error.log',
       out_file: './logs/webhook-out.log',
+      time: true
+    },
+    {
+      name: 'whatsapp-health',
+      script: 'python3',
+      args: './scripts/health_check.py --loop',
+      cwd: __dirname,
+      autorestart: true,
+      restart_delay: 5000,
+      max_restarts: 10,
+      env: {
+        ...process.env,
+        ...envVars,
+        PYTHONUNBUFFERED: '1'
+      },
+      error_file: './logs/health-error.log',
+      out_file: './logs/health-out.log',
       time: true
     }
   ]

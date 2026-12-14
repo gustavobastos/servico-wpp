@@ -4,8 +4,8 @@ milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
 stopped_at: Milestone complete (Phase 04 was final phase)
-last_updated: 2026-12-06T14:58:00.000Z
-last_activity: 2026-12-06 - Completed quick task 261206-gl2: Rotear mensagens recebidas com prefixo ivo para fila q.ivo.in.wpp
+last_updated: 2026-12-09T21:23:00.000Z
+last_activity: 2026-12-09 - Completed quick task 261209-pi8: Fix webhook Nutria/Ivo prefix punctuation and @lid JID routing
 progress:
   total_phases: 4
   completed_phases: 3
@@ -104,3 +104,5 @@ Resume file: None
 | `261205-o5i-publish-inbound-nutria-messages-to-dlx-n` | 2026-12-05 | complete | [SUMMARY](quick/261205-o5i-publish-inbound-nutria-messages-to-dlx-n/SUMMARY.md) |
 | `261206-giu` | 2026-12-06 | complete | [SUMMARY](quick/261206-giu-consumir-fila-q-ivo-out-wpp-do-rabbitmq-/261206-giu-SUMMARY.md) |
 | `261206-gl2` | 2026-12-06 | complete | [SUMMARY](quick/261206-gl2-rotear-mensagens-recebidas-com-prefixo-i/261206-gl2-SUMMARY.md) |
+| `261209-pi8` | 2026-12-09 | complete | [SUMMARY](quick/261209-pi8-fix-webhook-nutria-prefix-punctuation-li/261209-pi8-SUMMARY.md) |
+| `261209-pt7` | 2026-12-09 | complete | [SUMMARY](quick/261209-pt7-send-pair-qr-email/261209-pt7-SUMMARY.md) |

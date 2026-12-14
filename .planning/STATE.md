@@ -4,8 +4,8 @@ milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
 stopped_at: Milestone complete (Phase 04 was final phase)
-last_updated: 2026-12-14T21:50:00.000Z
-last_activity: 2026-12-14 - Completed quick task 261214-q3p: Fix Evolution API CORS header on local clients & Embedded Postgres SHM resilience
+last_updated: 2026-12-14T22:24:00.000Z
+last_activity: 2026-12-14 - Completed quick task 261214-qx0: Auto-configure webhook in pair.py after instance creation and pairing
 progress:
   total_phases: 4
   completed_phases: 3
@@ -104,9 +104,7 @@ Resume file: None
 | `261205-o5i-publish-inbound-nutria-messages-to-dlx-n` | 2026-12-05 | complete | [SUMMARY](quick/261205-o5i-publish-inbound-nutria-messages-to-dlx-n/SUMMARY.md) |
 | `261206-giu` | 2026-12-06 | complete | [SUMMARY](quick/261206-giu-consumir-fila-q-ivo-out-wpp-do-rabbitmq-/261206-giu-SUMMARY.md) |
 | `261206-gl2` | 2026-12-06 | complete | [SUMMARY](quick/261206-gl2-rotear-mensagens-recebidas-com-prefixo-i/261206-gl2-SUMMARY.md) |
-<<<<<<< HEAD
 | `261209-pi8` | 2026-12-09 | complete | [SUMMARY](quick/261209-pi8-fix-webhook-nutria-prefix-punctuation-li/261209-pi8-SUMMARY.md) |
 | `261209-pt7` | 2026-12-09 | complete | [SUMMARY](quick/261209-pt7-send-pair-qr-email/261209-pt7-SUMMARY.md) |
-=======
 | `261214-q3p` | 2026-12-14 | complete | [SUMMARY](quick/261214-q3p-fix-evolution-api-cors-and-embedded-post/261214-q3p-SUMMARY.md) |
->>>>>>> 38a4ce9 (docs(quick-261214-q3p): record CORS and embedded Postgres SHM fix)
+| `261214-qx0` | 2026-12-14 | complete | [SUMMARY](quick/261214-qx0-auto-configure-webhook-in-pair-py-after-/261214-qx0-SUMMARY.md) |

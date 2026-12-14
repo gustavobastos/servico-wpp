@@ -141,6 +141,7 @@ class WhatsAppClient:
             {
                 "apikey": self.api_key,
                 "Content-Type": "application/json",
+                "Origin": self.base_url,
             }
         )
 

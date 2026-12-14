@@ -70,6 +70,21 @@ class TestPairLogMonitor(unittest.TestCase):
             log_path.write_text("rotated\n", encoding="utf-8")
             self.assertEqual(tailer.read_new_lines(), [("api-out.log", "rotated")])
 
+    @patch("urllib.request.urlopen")
+    def test_api_request_sets_origin_header(self, mock_urlopen):
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.read.return_value = b'{"status": 200}'
+        mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+        status, body = pair.api_request("http://127.0.0.1:28080/instance/connectionState/pessoal", apikey="secret")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"status": 200})
+
+        req = mock_urlopen.call_args[0][0]
+        self.assertEqual(req.get_header("Origin"), "http://127.0.0.1:28080")
+        self.assertEqual(req.get_header("Apikey"), "secret")
+
 
 class TestSendQrEmail(unittest.TestCase):
     def test_skips_when_email_config_missing(self):

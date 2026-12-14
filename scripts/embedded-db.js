@@ -68,7 +68,7 @@ async function runDaemon() {
     user: DB_USER,
     password: DB_PASS,
     persistent: true,
-    postgresFlags: ['-h', '127.0.0.1'],
+    postgresFlags: ['-h', '127.0.0.1', '-c', 'dynamic_shared_memory_type=mmap'],
     onLog: (msg) => {
       fs.appendFileSync(LOG_FILE, `[${new Date().toISOString()}] ${msg}\n`);
     },

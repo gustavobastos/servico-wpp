@@ -64,6 +64,9 @@ def parse_dotenv(path):
 def api_request(url, method="GET", data=None, apikey=None, timeout=15):
     """Execute HTTP request with optional json body and apikey header."""
     headers = {"Content-Type": "application/json"}
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme and parsed.netloc:
+        headers["Origin"] = f"{parsed.scheme}://{parsed.netloc}"
     if apikey:
         headers["apikey"] = apikey
 

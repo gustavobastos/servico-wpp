@@ -92,6 +92,7 @@ class TestWhatsAppClientSend(unittest.TestCase):
             },
         )
         self.assertEqual(self.client.session.headers.get("apikey"), "test-api-key-12345")
+        self.assertEqual(self.client.session.headers.get("Origin"), "http://127.0.0.1:28080")
 
     @patch("requests.Session.post")
     def test_send_text_http_error(self, mock_post):
